@@ -8,6 +8,11 @@ local logger = require("logger")
 local plugin_path = ((...) or ""):match("(.-)[^%.]+$") or ""
 local utils = require(plugin_path .. "xray_utils")
 
+local function _truncateSafe(text, limit)
+    return (utils:getTruncatedText(text, limit))
+end
+
+
 local M = {}
 
 local function sanitizeMetadata(val)
