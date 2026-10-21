@@ -35,7 +35,19 @@ describe("xray_cachemanager", function()
             assert.is_not_nil(loaded)
             assert.are.equal("Alice", loaded.characters[1].name)
             assert.are.equal(42, loaded.last_fetch_page)
+            assert.are.equal("6.1", loaded.cache_version)
+        end)
+
+        it("loads legacy 6.0 cache data seamlessly without data loss", function()
+            local f = io.open(test_cache, "w")
+            f:write("-- X-Ray Cache v6.0\nreturn { cache_version = '6.0', last_fetch_page = 50, characters = { { name = 'Legacy Alice' } } }\n")
+            f:close()
+
+            local loaded = cache_manager:loadCache(test_book)
+            assert.is_not_nil(loaded)
             assert.are.equal("6.0", loaded.cache_version)
+            assert.are.equal("Legacy Alice", loaded.characters[1].name)
+            assert.are.equal(50, loaded.last_fetch_page)
         end)
 
         it("saves and loads data correctly using asyncSaveCache fallback", function()
@@ -74,6 +86,187 @@ describe("xray_cachemanager", function()
             -- The circular reference is serialized as an empty table with a comment marker
             assert.is_table(loaded.self)
             assert.are.equal(0, #loaded.self)
+        end)
+
+        it("cancels active async saves cleanly", function()
+            local cm = require("xray_cachemanager"):new()
+            assert.is_table(cm._active_saves)
+            cm:cancelAsyncSaves()
+            assert.are.equal(0, #cm._active_saves)
+        end)
+
+        it("safely handles truncated or corrupted cache files with syntax error", function()
+            -- Write a corrupted cache file that only has 'return ' (as from an interrupted save)
+            local f = io.open(test_cache, "w")
+            f:write("-- X-Ray Cache v6.0\n-- Generated: 2026-09-08 12:00:00\n\nreturn \n")
+            f:close()
+
+            local loaded = cache_manager:loadCache(test_book)
+            assert.is_nil(loaded)
+        end)
+
+        it("performs atomic writes so temp files are cleaned up", function()
+            local data = { characters = { { name = "Charlie" } } }
+            local success = cache_manager:saveCache(test_book, data)
+            assert.is_true(success)
+
+            local tmp_file = test_cache .. ".tmp"
+            local f_tmp = io.open(tmp_file, "r")
+            assert.is_nil(f_tmp) -- tmp file should not linger after successful save
+
+            local loaded = cache_manager:loadCache(test_book)
+            assert.is_not_nil(loaded)
+            assert.are.equal("Charlie", loaded.characters[1].name)
+        end)
+
+        it("serializes and coalesces overlapping async saves cleanly without data loss", function()
+            local UIManager = require("ui/uimanager")
+            local orig_scheduleIn = UIManager.scheduleIn
+            local queue = {}
+            UIManager.scheduleIn = function(self_or_delay, delay_or_fn, maybe_fn)
+                local fn = type(maybe_fn) == "function" and maybe_fn or (type(delay_or_fn) == "function" and delay_or_fn or self_or_delay)
+                table.insert(queue, fn)
+            end
+
+            local data1 = { characters = { { name = "FirstSave" } } }
+            local data2 = { characters = { { name = "SecondSave" } } }
+            local data3 = { characters = { { name = "ThirdSave" } } }
+
+            local cb1_called, cb2_called, cb3_called = false, false, false
+
+            -- First async save starts
+            local s1 = cache_manager:asyncSaveCache(test_book, data1, function(res)
+                cb1_called = res
+            end)
+            assert.is_true(s1)
+            -- Coroutine is scheduled in queue, file is open
+            assert.are.equal(1, #queue)
+
+            -- Second async save is requested while first is active -> gets queued as pending
+            local s2 = cache_manager:asyncSaveCache(test_book, data2, function(res)
+                cb2_called = res
+            end)
+            assert.is_true(s2)
+
+            -- Third async save is requested while first is still active -> coalesces pending with data3
+            local s3 = cache_manager:asyncSaveCache(test_book, data3, function(res)
+                cb3_called = res
+            end)
+            assert.is_true(s3)
+
+            -- Drive the scheduled queue to completion
+            local iterations = 0
+            while #queue > 0 and iterations < 1000 do
+                iterations = iterations + 1
+                local step = table.remove(queue, 1)
+                step()
+            end
+
+            UIManager.scheduleIn = orig_scheduleIn
+
+            assert.is_true(cb1_called)
+            assert.is_true(cb2_called)
+            assert.is_true(cb3_called)
+
+            -- Cache file should exist and have data3 (the latest coalesced data)
+            local loaded = cache_manager:loadCache(test_book)
+            assert.is_not_nil(loaded)
+            assert.are.equal("ThirdSave", loaded.characters[1].name)
+
+            -- Temp file should be cleaned up
+            local f_tmp = io.open(test_cache .. ".tmp", "r")
+            assert.is_nil(f_tmp)
+        end)
+
+        it("handles synchronous saveCache while an async save is active", function()
+            local UIManager = require("ui/uimanager")
+            local orig_scheduleIn = UIManager.scheduleIn
+            local queue = {}
+            UIManager.scheduleIn = function(self_or_delay, delay_or_fn, maybe_fn)
+                local fn = type(maybe_fn) == "function" and maybe_fn or (type(delay_or_fn) == "function" and delay_or_fn or self_or_delay)
+                table.insert(queue, fn)
+            end
+
+            local async_data = { characters = { { name = "AsyncInFlight" } } }
+            local async_cb_called = nil
+            local s1 = cache_manager:asyncSaveCache(test_book, async_data, function(res)
+                async_cb_called = res
+            end)
+            assert.is_true(s1)
+
+            -- Save synchronously while async is in flight
+            local sync_data = { characters = { { name = "SyncOverride" } } }
+            local s2 = cache_manager:saveCache(test_book, sync_data)
+            assert.is_true(s2)
+
+            -- In-flight async callback was notified of cancellation
+            assert.is_false(async_cb_called)
+
+            UIManager.scheduleIn = orig_scheduleIn
+
+            -- Cache file has sync data
+            local loaded = cache_manager:loadCache(test_book)
+            assert.is_not_nil(loaded)
+            assert.are.equal("SyncOverride", loaded.characters[1].name)
+        end)
+
+        it("flushes in-flight and pending async saves synchronously with flushAsyncSaves", function()
+            local UIManager = require("ui/uimanager")
+            local orig_scheduleIn = UIManager.scheduleIn
+            local queue = {}
+            UIManager.scheduleIn = function(self_or_delay, delay_or_fn, maybe_fn)
+                local fn = type(maybe_fn) == "function" and maybe_fn or (type(delay_or_fn) == "function" and delay_or_fn or self_or_delay)
+                table.insert(queue, fn)
+            end
+
+            local data1 = { characters = { { name = "ActiveSave" } } }
+            local data2 = { characters = { { name = "PendingSave" } } }
+            local cb1_called, cb2_called = nil, nil
+
+            cache_manager:asyncSaveCache(test_book, data1, function(res) cb1_called = res end)
+            cache_manager:asyncSaveCache(test_book, data2, function(res) cb2_called = res end)
+
+            -- Flush all saves synchronously
+            cache_manager:flushAsyncSaves()
+
+            UIManager.scheduleIn = orig_scheduleIn
+
+            assert.is_true(cb1_called)
+            assert.is_true(cb2_called)
+
+            -- The loaded cache must contain data2 (the newest pending data)
+            local loaded = cache_manager:loadCache(test_book)
+            assert.is_not_nil(loaded)
+            assert.are.equal("PendingSave", loaded.characters[1].name)
+        end)
+
+        it("does not serialize private underscore fields like _norm_name and _norm_aliases", function()
+            local data = {
+                characters = {
+                    {
+                        name = "Sherlock Holmes",
+                        _norm_name = "sherlock holmes",
+                        aliases = { "Sherlock" },
+                        _norm_aliases = { "sherlock" }
+                    }
+                }
+            }
+            local success = cache_manager:saveCache(test_book, data)
+            assert.is_true(success)
+
+            local f = io.open(test_cache, "r")
+            assert.is_not_nil(f)
+            local content = f:read("*all")
+            f:close()
+
+            assert.is_nil(content:find("_norm_name"))
+            assert.is_nil(content:find("_norm_aliases"))
+
+            local loaded = cache_manager:loadCache(test_book)
+            assert.is_not_nil(loaded)
+            assert.are.equal("Sherlock Holmes", loaded.characters[1].name)
+            assert.is_nil(loaded.characters[1]._norm_name)
+            assert.is_nil(loaded.characters[1]._norm_aliases)
         end)
     end)
 end)

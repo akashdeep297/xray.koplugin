@@ -16,6 +16,108 @@ local function _truncateSafe(text, limit)
     return (utils:getTruncatedText(text, limit))
 end
 
+local function _utf8CharLen(s)
+    if not s or s == "" then return 0 end
+    local _, count = s:gsub("[%z\1-\127\194-\244][\128-\191]*", "")
+    return count
+end
+
+local function _isWordBreakChar(c)
+    if not c or c == "" then return true end
+    local b = c:byte(1)
+    if b <= 127 then
+        return c:match("[%s%p]") ~= nil
+    end
+    -- Multibyte Unicode punctuation / whitespace
+    if c:match("^\194[\160\171\183\187\191\161]") then return true end
+    if c:match("^\226\128[\128-\191]") then return true end
+    if c:match("^\226\136\146") then return true end
+    if c:match("^\227\128[\128-\191]") then return true end
+    if c:match("^\239\188[\128-\191]") then return true end
+    return false
+end
+
+-- Find start of UTF-8 character ending at pos in str
+local function _getPrevChar(str, pos)
+    if pos < 1 then return nil end
+    local b = str:byte(pos)
+    if b <= 127 then
+        return str:sub(pos, pos)
+    end
+    -- Multibyte continuation: search back for lead byte
+    local start_pos = pos
+    while start_pos > 1 and str:byte(start_pos) >= 128 and str:byte(start_pos) <= 191 do
+        start_pos = start_pos - 1
+    end
+    return str:sub(start_pos, pos)
+end
+
+local function _isUnsegmentedOrPrefixScript(s)
+    if not s or s == "" then return false end
+    -- CJK: U+3000-U+9FFF etc.
+    if s:find("[\227-\234][\128-\191][\128-\191]") then return true end
+    -- Arabic
+    if s:find("[\216-\219][\128-\191]") or s:find("\221[\144-\191]")
+        or s:find("\224[\162-\163][\128-\191]") or s:find("\239[\173-\187][\128-\191]") then
+        return true
+    end
+    -- Hebrew: U+0590-U+05FF
+    if s:find("[\214-\215][\128-\191]") then return true end
+    -- Thai: U+0E00-U+0E7F
+    if s:find("\224[\184-\185][\128-\191]") then return true end
+    return false
+end
+
+local function _matchShorterInLonger(shorter, longer)
+    if not shorter or not longer or #shorter == 0 or #longer == 0 then return false end
+    if #shorter > #longer then return false end
+
+    local shorter_char_len = _utf8CharLen(shorter)
+    local max_run_on = (shorter_char_len < 3) and 0 or 3
+
+    local init = 1
+    while true do
+        local s, e = longer:find(shorter, init, true)
+        if not s then break end
+
+        -- Check 1: Does shorter start a word in longer?
+        local starts_word = false
+        if s == 1 then
+            starts_word = true
+        else
+            local prev_char = _getPrevChar(longer, s - 1)
+            starts_word = _isWordBreakChar(prev_char)
+        end
+
+        if starts_word then
+            -- Check 2: How many characters does the word run on after e?
+            local rest = longer:sub(e + 1)
+            local run_on = 0
+            local valid = true
+
+            for c in rest:gmatch("[%z\1-\127\194-\244][\128-\191]*") do
+                if _isWordBreakChar(c) then
+                    break
+                else
+                    run_on = run_on + 1
+                    if run_on > max_run_on then
+                        valid = false
+                        break
+                    end
+                end
+            end
+
+            if valid and run_on <= max_run_on then
+                return true
+            end
+        end
+
+        init = s + 1
+    end
+
+    return false
+end
+
 function LookupManager:new(plugin)
     local o = {
         plugin = plugin
@@ -25,41 +127,66 @@ function LookupManager:new(plugin)
     return o
 end
 
--- Clean and normalize text for comparison (Chinese & Multilingual Fixed)
+-- Clean and normalize text for comparison across all languages (Cyrillic, CJK, Latin, Greek, etc.)
 function LookupManager:normalize(text)
     if type(text) ~= "string" or text == "" then return "" end
-    
-    local is_english = not utils:textHasCJK(text)
-    
-    if is_english then
-        local clean = text:gsub("^[^%w]+", ""):gsub("[^%w]+$", ""):lower()
-        return clean
-    else
-        -- Use safe ASCII punctuation classes to avoid UTF-8 byte stripping
-        local clean = text:gsub("[%s%p]+$", "")
-        clean = clean:gsub("^[%s%p]+", "")
-        return clean:lower()
-    end
+    local clean = utils:trimPunctuation(text)
+    return utils:utf8Lower(clean)
 end
 
--- Collect all matches from a category list using a test function.
--- Returns a list of {item, type} tables. Skips items already seen (by name).
-local function collectMatches(categories, seen, testFn)
-    local results = {}
-    for _, cat in ipairs(categories) do
-        if cat.list then
-            for _, item in ipairs(cat.list) do
-                if item.name then
-                    local norm = item.name:lower()
-                    if not seen[norm] and testFn(item.name, cat) then
-                        seen[norm] = true
-                        table.insert(results, { item = item, item_type = cat.type })
+function LookupManager:getNormName(item)
+    if not item or not item.name then return "" end
+    local norm = item._norm_name
+    if not norm or item._norm_name_src ~= item.name then
+        norm = self:normalize(item.name)
+        item._norm_name = norm
+        item._norm_name_src = item.name
+    end
+    return norm
+end
+
+function LookupManager:getNormAliases(item)
+    if not item or not item.aliases or #item.aliases == 0 then
+        item._norm_aliases = nil
+        return nil
+    end
+
+    local norm_list = item._norm_aliases
+    local needs_rebuild = not norm_list
+
+    if not needs_rebuild then
+        local valid_idx = 0
+        for _, alias in ipairs(item.aliases) do
+            if type(alias) == "string" and alias ~= "" then
+                local anorm = self:normalize(alias)
+                if anorm ~= "" then
+                    valid_idx = valid_idx + 1
+                    if norm_list[valid_idx] ~= anorm then
+                        needs_rebuild = true
+                        break
                     end
                 end
             end
         end
+        if not needs_rebuild and valid_idx ~= #norm_list then
+            needs_rebuild = true
+        end
     end
-    return results
+
+    if needs_rebuild then
+        norm_list = {}
+        for _, alias in ipairs(item.aliases) do
+            if type(alias) == "string" and alias ~= "" then
+                local anorm = self:normalize(alias)
+                if anorm ~= "" then
+                    table.insert(norm_list, anorm)
+                end
+            end
+        end
+        item._norm_aliases = norm_list
+    end
+
+    return norm_list
 end
 
 -- Perform a robust lookup and return ALL matching candidates, prioritised by
@@ -77,75 +204,60 @@ function LookupManager:lookupAll(text)
         { list = self.plugin.terms,             type = "term"       },
     }
 
-    local seen = {}  -- tracks already-added names across passes
-
-    -- Pass 1: Exact match (using cached normalized names if available)
-    local results = collectMatches(categories, seen, function(name, cat_item)
-        local item = cat_item -- the specific item from the list
-        -- Note: collectMatches passes (item.name, cat) where cat is {list, type}
-        -- Wait, collectMatches implementation is: testFn(item.name, cat)
-        -- I need the item itself to check _norm_name.
-        -- Let's check collectMatches again.
-        return nil -- dummy
-    end)
-    -- Actually, let's just rewrite the passes for performance
-    
+    local seen = {}  -- tracks already-added items
     local final_results = {}
-    
-    local function addIfMatch(item, item_type, score)
-        local n = (item.name or ""):lower()
-        if seen[n] then return end
-        
-        local norm = item._norm_name or self:normalize(item.name)
-        
+
+    local function addIfMatch(item, item_type)
+        if not item or not item.name then return end
+        if seen[item] then return end
+
+        local norm = self:getNormName(item)
+        if norm == "" then return end
+
         -- Exact
         if norm == query then
-            seen[n] = true
+            seen[item] = true
             table.insert(final_results, { item = item, item_type = item_type, score = 100 })
             return
         end
-        
-        -- Lazily build _norm_aliases if not yet cached
-        if item.aliases and not item._norm_aliases then
-            item._norm_aliases = {}
-            for _, alias in ipairs(item.aliases) do
-                if type(alias) == "string" and alias ~= "" then
-                    local anorm = self:normalize(alias)
-                    if anorm ~= "" then
-                        table.insert(item._norm_aliases, anorm)
-                    end
-                end
-            end
-        end
+
+        local norm_aliases = self:getNormAliases(item)
 
         -- Aliases Exact
-        if item._norm_aliases then
-            for _, anorm in ipairs(item._norm_aliases) do
+        if norm_aliases then
+            for _, anorm in ipairs(norm_aliases) do
                 if anorm == query then
-                    seen[n] = true
+                    seen[item] = true
                     table.insert(final_results, { item = item, item_type = item_type, score = 95 })
                     return
                 end
             end
         end
-        
+
         -- Contains / Contained (Pass 2 & 3 combined)
         local function checkContains(text_norm)
             if not text_norm or #text_norm < 2 then return false end
-            return query:find(text_norm, 1, true) or text_norm:find(query, 1, true)
+            if _isUnsegmentedOrPrefixScript(query) or _isUnsegmentedOrPrefixScript(text_norm) then
+                return query:find(text_norm, 1, true) ~= nil or text_norm:find(query, 1, true) ~= nil
+            end
+            if #query <= #text_norm then
+                return _matchShorterInLonger(query, text_norm)
+            else
+                return _matchShorterInLonger(text_norm, query)
+            end
         end
 
         if checkContains(norm) then
-            seen[n] = true
+            seen[item] = true
             local contains_score = (item_type == "term") and 30 or 50
             table.insert(final_results, { item = item, item_type = item_type, score = contains_score })
             return
         end
 
-        if item._norm_aliases then
-            for _, anorm in ipairs(item._norm_aliases) do
+        if norm_aliases then
+            for _, anorm in ipairs(norm_aliases) do
                 if checkContains(anorm) then
-                    seen[n] = true
+                    seen[item] = true
                     local alias_score = (item_type == "term") and 25 or 40
                     table.insert(final_results, { item = item, item_type = item_type, score = alias_score })
                     return
@@ -161,10 +273,55 @@ function LookupManager:lookupAll(text)
             end
         end
     end
-    
+
+    -- Declension fallback (Slovak/Czech): "Petra" or "Bratislave" should still find
+    -- "Peter" or "Bratislava". Only used when nothing else matched.
+    if #final_results == 0 and utils:usesInflection(self.plugin) then
+        local query_words = {}
+        for w in query:gmatch("%S+") do table.insert(query_words, w) end
+
+        local function itemWords(item)
+            local words = {}
+            for w in self:getNormName(item):gmatch("%S+") do table.insert(words, w) end
+            for _, anorm in ipairs(self:getNormAliases(item) or {}) do
+                for w in anorm:gmatch("%S+") do table.insert(words, w) end
+            end
+            return words
+        end
+
+        local fallback_seen = {}
+        for _, cat in ipairs(categories) do
+            if cat.list then
+                for _, item in ipairs(cat.list) do
+                    if item and item.name and not fallback_seen[item] and self:getNormName(item) ~= "" then
+                        local words = itemWords(item)
+                        local all_matched = #query_words > 0
+                        for _, qw in ipairs(query_words) do
+                            local found = false
+                            for _, iw in ipairs(words) do
+                                if utils:isInflectedForm(iw, qw) then
+                                    found = true
+                                    break
+                                end
+                            end
+                            if not found then
+                                all_matched = false
+                                break
+                            end
+                        end
+                        if all_matched then
+                            fallback_seen[item] = true
+                            table.insert(final_results, { item = item, item_type = cat.type, score = 35 })
+                        end
+                    end
+                end
+            end
+        end
+    end
+
     if #final_results > 0 then
         table.sort(final_results, function(a, b) return a.score > b.score end)
-        
+
         -- If we have direct match(es) (exact or alias exact), filter out partial/fuzzy matches
         local best_score = final_results[1].score
         if best_score >= 95 then
@@ -191,19 +348,23 @@ end
 function LookupManager:showResult(item, item_type, opts)
     opts = opts or {}
     opts.source = "in_text"
-    if item_type == "character" then
+    local norm_type = tostring(item_type or ""):lower():gsub("%s+", "_")
+    if norm_type == "character" then
         self.plugin:showCharacterDetails(item, opts)
-    elseif item_type == "historical" or item_type == "historical_figure" then
+    elseif norm_type == "historical" or norm_type == "historical_figure" or norm_type == "historicalfigure" then
         self.plugin:showHistoricalFigureDetails(item, opts)
-    elseif item_type == "location" then
+    elseif norm_type == "location" then
         self.plugin:showLocationDetails(item, opts)
-    elseif item_type == "term" then
+    elseif norm_type == "term" then
         self.plugin:showTermDetails(item, opts)
     end
 end
 
 -- Handle the UI part of the lookup, with a disambiguation picker for multiple hits
 function LookupManager:handleLookup(text, pos0, pos1)
+    if type(text) == "table" then
+        text = text.text or text.word or text.selection_text or ""
+    end
     if type(text) ~= "string" or text == "" then return end
 
     -- Check for unit conversion first
@@ -277,24 +438,35 @@ function LookupManager:handleLookup(text, pos0, pos1)
     else
         self.plugin:fetchSingleWord(text, pos0, pos1)
         -- -- No match found
-        -- local ConfirmBox = require("ui/widget/confirmbox")
+        -- local ButtonDialog = require("ui/widget/buttondialog")
         -- local no_data_dialog
+        
         -- local text_to_show = _truncateSafe(text, 30)
         -- local prompt_text = self.plugin.loc:t("fetch_single_word_prompt", text_to_show)
         -- if not prompt_text or prompt_text == "fetch_single_word_prompt" then
         --     prompt_text = string.format("No X-Ray data found for '%s'. Would you like to look it up?", text_to_show)
         -- end
-        -- no_data_dialog = ConfirmBox:new{
-        --     text       = prompt_text,
-        --     ok_text    = self.plugin.loc:t("fetch_button") or "Fetch",
-        --     cancel_text = self.plugin.loc:t("close") or "Close",
-        --     ok_callback = function()
-        --         UIManager:close(no_data_dialog)
-        --         self.plugin:fetchSingleWord(text, pos0, pos1)
-        --     end,
-        --     cancel_callback = function()
-        --         UIManager:close(no_data_dialog)
-        --     end,
+        
+        -- no_data_dialog = ButtonDialog:new{
+        --     title = prompt_text,
+        --     buttons = {{
+        --         {
+        --             text = self.plugin.loc:t("close") or "Close",
+        --             callback = function()
+        --                 UIManager:close(no_data_dialog)
+        --             end,
+        --         },
+        --         {
+        --             text = self.plugin.loc:t("fetch_button") or "Fetch",
+        --             is_enter_default = true,
+        --             callback = function()
+        --                 UIManager:close(no_data_dialog)
+        --                 if self.plugin and not self.plugin.destroyed then
+        --                     self.plugin:fetchSingleWord(text, pos0, pos1)
+        --                 end
+        --             end,
+        --         },
+        --     }},
         -- }
         -- UIManager:show(no_data_dialog)
     end

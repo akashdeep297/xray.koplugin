@@ -11,14 +11,123 @@ local DocSettings = require("docsettings")
 local plugin_path = ((...) or ""):match("(.-)[^%.]+$") or ""
 local AIHelper = require(plugin_path .. "xray_aihelper")
 
-local CacheManager = {}
+local CURRENT_CACHE_VERSION = "6.1"
+local SUPPORTED_CACHE_VERSIONS = {
+    ["6.0"] = true,
+    ["6.1"] = true,
+}
+
+local CacheManager = {
+    CURRENT_CACHE_VERSION = CURRENT_CACHE_VERSION,
+    SUPPORTED_CACHE_VERSIONS = SUPPORTED_CACHE_VERSIONS,
+    _active_by_file = {},
+    _pending_by_file = {},
+}
+
+local function atomicRename(temp_file, cache_file)
+    local ren_ok, ren_err = os.rename(temp_file, cache_file)
+    if not ren_ok then
+        -- Fallback for platforms where os.rename cannot overwrite an existing destination (e.g. Windows CRT)
+        pcall(os.remove, cache_file)
+        ren_ok, ren_err = os.rename(temp_file, cache_file)
+    end
+    return ren_ok, ren_err
+end
 
 function CacheManager:new(o)
     o = o or {}
     setmetatable(o, self)
     self.__index = self
+    o._active_saves = {}
     return o
 end
+
+function CacheManager:cancelAsyncSaves(flush)
+    if flush then
+        return self:flushAsyncSaves()
+    end
+    if CacheManager._active_by_file then
+        for cache_file, entry in pairs(CacheManager._active_by_file) do
+            entry.cancelled = true
+            if entry.file then
+                pcall(function() entry.file:close() end)
+                entry.file = nil
+            end
+            if entry.path then
+                pcall(os.remove, entry.path)
+            end
+            if entry.callbacks then
+                for _, cb in ipairs(entry.callbacks) do
+                    pcall(cb, false)
+                end
+            end
+        end
+        CacheManager._active_by_file = {}
+    end
+    if CacheManager._pending_by_file then
+        for _, entry in pairs(CacheManager._pending_by_file) do
+            if entry.callbacks then
+                for _, cb in ipairs(entry.callbacks) do
+                    pcall(cb, false)
+                end
+            end
+        end
+        CacheManager._pending_by_file = {}
+    end
+    self._active_saves = {}
+end
+
+function CacheManager:flushAsyncSaves()
+    local to_save = {}
+
+    if CacheManager._pending_by_file then
+        for cache_file, entry in pairs(CacheManager._pending_by_file) do
+            to_save[cache_file] = {
+                book_path = entry.book_path,
+                data = entry.data,
+                callbacks = entry.callbacks or {}
+            }
+        end
+        CacheManager._pending_by_file = {}
+    end
+
+    if CacheManager._active_by_file then
+        for cache_file, entry in pairs(CacheManager._active_by_file) do
+            entry.cancelled = true
+            if entry.file then
+                pcall(function() entry.file:close() end)
+                entry.file = nil
+            end
+            if entry.path then
+                pcall(os.remove, entry.path)
+            end
+            if not to_save[cache_file] then
+                to_save[cache_file] = {
+                    book_path = entry.book_path,
+                    data = entry.data,
+                    callbacks = entry.callbacks or {}
+                }
+            else
+                if entry.callbacks then
+                    for _, cb in ipairs(entry.callbacks) do
+                        table.insert(to_save[cache_file].callbacks, cb)
+                    end
+                end
+            end
+        end
+        CacheManager._active_by_file = {}
+    end
+
+    self._active_saves = {}
+
+    for _, item in pairs(to_save) do
+        local ok = self:saveCache(item.book_path, item.data)
+        for _, cb in ipairs(item.callbacks) do
+            pcall(cb, ok)
+        end
+    end
+end
+
 
 -- Get cache file path for a book
 function CacheManager:getCachePath(book_path)
@@ -82,21 +191,59 @@ function CacheManager:saveCache(book_path, data)
         logger.warn("CacheManager: Cannot create cache directory")
         return false
     end
+
+    -- Cancel any active or pending async save on this file before synchronous write
+    if CacheManager._active_by_file and CacheManager._active_by_file[cache_file] then
+        local active = CacheManager._active_by_file[cache_file]
+        active.cancelled = true
+        if active.file then
+            pcall(function() active.file:close() end)
+            active.file = nil
+        end
+        if active.path then
+            pcall(os.remove, active.path)
+        end
+        if active.callbacks then
+            for _, cb in ipairs(active.callbacks) do
+                pcall(cb, false)
+            end
+        end
+        CacheManager._active_by_file[cache_file] = nil
+        if self._active_saves then
+            for idx, entry in ipairs(self._active_saves) do
+                if entry == active then
+                    table.remove(self._active_saves, idx)
+                    break
+                end
+            end
+        end
+    end
+
+    if CacheManager._pending_by_file and CacheManager._pending_by_file[cache_file] then
+        local pending = CacheManager._pending_by_file[cache_file]
+        if pending.callbacks then
+            for _, cb in ipairs(pending.callbacks) do
+                pcall(cb, false)
+            end
+        end
+        CacheManager._pending_by_file[cache_file] = nil
+    end
     
     -- Add timestamp
     data.cached_at = os.time()
-    data.cache_version = "6.0"
+    data.cache_version = CURRENT_CACHE_VERSION
     
+    local temp_file = cache_file .. ".tmp"
     local success, err = pcall(function()
-        local f, open_err = io.open(cache_file, "w")
+        local f, open_err = io.open(temp_file, "w")
         
         if not f then
-            logger.warn("CacheManager: Cannot open file for writing:", cache_file)
+            logger.warn("CacheManager: Cannot open file for writing:", temp_file)
             logger.warn("CacheManager: Error:", open_err or "unknown")
             return false
         end
         
-        f:write("-- X-Ray Cache v6.0\n")
+        f:write("-- X-Ray Cache v" .. CURRENT_CACHE_VERSION .. "\n")
         f:write("-- Generated: " .. os.date("%Y-%m-%d %H:%M:%S") .. "\n\n")
         f:write("return ")
         
@@ -108,17 +255,26 @@ function CacheManager:saveCache(book_path, data)
         f:close()
         
         if not ok2 then
+            pcall(os.remove, temp_file)
             logger.warn("CacheManager: Serialization error:", write_err or "unknown")
             AIHelper:log("CacheManager: Serialization error: " .. tostring(write_err or "unknown"))
             return false
         end
         
+        local ren_ok, ren_err = atomicRename(temp_file, cache_file)
+        if not ren_ok then
+            pcall(os.remove, temp_file)
+            logger.warn("CacheManager: Failed to rename temp file to cache file:", ren_err or "unknown")
+            AIHelper:log("CacheManager: Failed to rename temp file: " .. tostring(ren_err or "unknown"))
+            return false
+        end
         logger.info("CacheManager: Saved cache to:", cache_file)
         AIHelper:log("CacheManager: Saved cache to: " .. tostring(cache_file))
         return true
     end)
     
     if not success then
+        pcall(os.remove, temp_file)
         logger.warn("CacheManager: Failed to save cache:", err or "unknown error")
         AIHelper:log("CacheManager: Failed to save cache: " .. tostring(err or "unknown error"))
         return false
@@ -127,10 +283,19 @@ function CacheManager:saveCache(book_path, data)
     return success
 end
 
+function CacheManager:_triggerPendingSave(cache_file)
+    local pending = CacheManager._pending_by_file and CacheManager._pending_by_file[cache_file]
+    if pending then
+        CacheManager._pending_by_file[cache_file] = nil
+        local cm = pending.cm or self
+        cm:_startAsyncSave(cache_file, pending.book_path, pending.data, pending.callbacks)
+    end
+end
+
 -- Save book data to cache asynchronously using a cooperative coroutine-based recursive serializer.
--- Writing is executed in the background by yielding to KOReader's UIManager loop every 15 entries,
+-- Writing is executed in the background by yielding to KOReader's UIManager loop periodically,
 -- ensuring that all database tables (characters, terms, locations, etc.) are saved incrementally
--- without blocking the UI thread.
+-- without blocking the UI thread. Concurrent saves to the same book cache are serialized and coalesced.
 function CacheManager:asyncSaveCache(book_path, data, on_done_cb)
     if not book_path or not data then
         logger.warn("CacheManager: Cannot save cache async - invalid parameters")
@@ -152,21 +317,77 @@ function CacheManager:asyncSaveCache(book_path, data, on_done_cb)
     end
 
     data.cached_at = os.time()
-    data.cache_version = "6.0"
+    data.cache_version = CURRENT_CACHE_VERSION
+
+    -- Check if an active save is already in progress for this cache file
+    if CacheManager._active_by_file and CacheManager._active_by_file[cache_file] then
+        local pending = CacheManager._pending_by_file[cache_file]
+        if pending then
+            pending.data = data
+            pending.book_path = book_path
+            if on_done_cb then
+                table.insert(pending.callbacks, on_done_cb)
+            end
+        else
+            CacheManager._pending_by_file[cache_file] = {
+                book_path = book_path,
+                data = data,
+                callbacks = on_done_cb and { on_done_cb } or {},
+                cm = self
+            }
+        end
+        logger.info("CacheManager: Queued/coalesced async save for:", cache_file)
+        return true
+    end
+
+    return self:_startAsyncSave(cache_file, book_path, data, on_done_cb and { on_done_cb } or {})
+end
+
+function CacheManager:_startAsyncSave(cache_file, book_path, data, callbacks)
+    callbacks = callbacks or {}
 
     -- ── UIManager cooperative coroutine path (primary) ──────────────────────
+    local temp_file = cache_file .. ".tmp"
     local ok_ui, UIManager = pcall(require, "ui/uimanager")
     if ok_ui and UIManager then
-        local f, open_err = io.open(cache_file, "w")
+        local f, open_err = io.open(temp_file, "w")
         if not f then
             logger.warn("CacheManager: Cannot open cache file for async write:", open_err or "unknown")
-            if on_done_cb then on_done_cb(false) end
+            for _, cb in ipairs(callbacks) do pcall(cb, false) end
+            self:_triggerPendingSave(cache_file)
             return false
         end
 
-        f:write("-- X-Ray Cache v6.0\n")
+        f:write("-- X-Ray Cache v" .. CURRENT_CACHE_VERSION .. "\n")
         f:write("-- Generated: " .. os.date("%Y-%m-%d %H:%M:%S") .. "\n\n")
         f:write("return ")
+
+        self._active_saves = self._active_saves or {}
+        local save_entry = {
+            cancelled = false,
+            file = f,
+            path = temp_file,
+            cache_file = cache_file,
+            book_path = book_path,
+            data = data,
+            callbacks = callbacks
+        }
+        table.insert(self._active_saves, save_entry)
+        CacheManager._active_by_file[cache_file] = save_entry
+
+        local function cleanupSave()
+            if self._active_saves then
+                for idx, entry in ipairs(self._active_saves) do
+                    if entry == save_entry then
+                        table.remove(self._active_saves, idx)
+                        break
+                    end
+                end
+            end
+            if CacheManager._active_by_file[cache_file] == save_entry then
+                CacheManager._active_by_file[cache_file] = nil
+            end
+        end
 
         local write_count = 0
         local serializeCo
@@ -184,7 +405,7 @@ function CacheManager:asyncSaveCache(book_path, data, on_done_cb)
                 f:write("{\n")
                 local child_indent = indent .. "  "
                 for k, v in pairs(obj) do
-                    if type(v) ~= "function" and type(v) ~= "userdata" and type(v) ~= "thread" then
+                    if type(v) ~= "function" and type(v) ~= "userdata" and type(v) ~= "thread" and (type(k) ~= "string" or k:sub(1, 1) ~= "_") then
                         f:write(child_indent)
                         if type(k) == "number" then
                             f:write("[" .. k .. "] = ")
@@ -198,7 +419,7 @@ function CacheManager:asyncSaveCache(book_path, data, on_done_cb)
 
                         -- Yield control back to UIManager loop periodically
                         write_count = write_count + 1
-                        if write_count >= 20 then
+                        if write_count >= 100 then
                             write_count = 0
                             coroutine.yield()
                         end
@@ -220,25 +441,55 @@ function CacheManager:asyncSaveCache(book_path, data, on_done_cb)
         end)
 
         local function resumeCoroutine()
+            if save_entry.cancelled then
+                pcall(function() f:close() end)
+                pcall(os.remove, temp_file)
+                cleanupSave()
+                for _, cb in ipairs(save_entry.callbacks) do pcall(cb, false) end
+                self:_triggerPendingSave(cache_file)
+                return
+            end
+
             local ok, err = coroutine.resume(co)
             if not ok then
                 logger.warn("CacheManager: Error during async serialization:", err or "unknown")
-                f:close()
-                if on_done_cb then on_done_cb(false) end
+                pcall(function() f:close() end)
+                pcall(os.remove, temp_file)
+                cleanupSave()
+                for _, cb in ipairs(save_entry.callbacks) do pcall(cb, false) end
+                self:_triggerPendingSave(cache_file)
                 return
             end
 
             if coroutine.status(co) == "dead" then
-                f:close()
-                logger.info("CacheManager: Saved cache asynchronously (cooperative) to:", cache_file)
-                AIHelper:log("CacheManager: Saved cache asynchronously (cooperative) to: " .. tostring(cache_file))
-                if on_done_cb then on_done_cb(true) end
+                pcall(function() f:close() end)
+                local ren_ok, ren_err = atomicRename(temp_file, cache_file)
+                cleanupSave()
+                if not ren_ok then
+                    logger.warn("CacheManager: Failed to rename temp file to cache file:", ren_err or "unknown")
+                    AIHelper:log("CacheManager: Failed to rename temp file: " .. tostring(ren_err or "unknown"))
+                    pcall(os.remove, temp_file)
+                    for _, cb in ipairs(save_entry.callbacks) do pcall(cb, false) end
+                else
+                    logger.info("CacheManager: Saved cache asynchronously (cooperative) to:", cache_file)
+                    AIHelper:log("CacheManager: Saved cache asynchronously (cooperative) to: " .. tostring(cache_file))
+                    for _, cb in ipairs(save_entry.callbacks) do pcall(cb, true) end
+                end
+                self:_triggerPendingSave(cache_file)
             else
-                UIManager:scheduleIn(0.02, resumeCoroutine)
+                if not save_entry.cancelled then
+                    UIManager:scheduleIn(0.05, resumeCoroutine)
+                else
+                    pcall(function() f:close() end)
+                    pcall(os.remove, temp_file)
+                    cleanupSave()
+                    for _, cb in ipairs(save_entry.callbacks) do pcall(cb, false) end
+                    self:_triggerPendingSave(cache_file)
+                end
             end
         end
 
-        UIManager:scheduleIn(0.02, resumeCoroutine)
+        UIManager:scheduleIn(0.05, resumeCoroutine)
         logger.info("CacheManager: Started cooperative async save to:", cache_file)
         return true
     end
@@ -250,7 +501,7 @@ function CacheManager:asyncSaveCache(book_path, data, on_done_cb)
     end
 
     local function child_logic(pid, write_fd)
-        local header = "-- X-Ray Cache v6.0\n-- Generated: " .. os.date("%Y-%m-%d %H:%M:%S") .. "\n\nreturn "
+        local header = "-- X-Ray Cache v" .. CURRENT_CACHE_VERSION .. "\n-- Generated: " .. os.date("%Y-%m-%d %H:%M:%S") .. "\n\nreturn "
         local serialized_str = header .. self:serialize(data, "") .. "\n"
         pcall(function()
             local f = io.open(cache_file, "w")
@@ -292,7 +543,8 @@ function CacheManager:asyncSaveCache(book_path, data, on_done_cb)
                 end)
             end
             logger.info("CacheManager: Saved cache asynchronously (fork PID " .. tostring(pid) .. ") to:", cache_file)
-            if on_done_cb then on_done_cb(true) end
+            for _, cb in ipairs(callbacks) do pcall(cb, true) end
+            self:_triggerPendingSave(cache_file)
             return true
         end
     end
@@ -300,7 +552,8 @@ function CacheManager:asyncSaveCache(book_path, data, on_done_cb)
     -- ── Final fallback: synchronous ───────────────────────────────────────────
     logger.info("CacheManager: Async save unavailable, using synchronous save")
     local success = self:saveCache(book_path, data)
-    if on_done_cb then on_done_cb(success) end
+    for _, cb in ipairs(callbacks) do pcall(cb, success) end
+    self:_triggerPendingSave(cache_file)
     return success
 end
 
@@ -341,16 +594,16 @@ function CacheManager:loadCache(book_path)
         return dofile(cache_file)
     end)
     
-    if not success or not data then
-        logger.warn("CacheManager: Failed to load cache:", data or "unknown error")
+    if not success or not data or type(data) ~= "table" then
+        logger.warn("CacheManager: Failed to load cache:", tostring(data or "unknown error"))
         AIHelper:log("CacheManager: Failed to load cache: " .. tostring(data or "unknown error"))
         return nil
     end
     
-    -- Check cache version
-    if data.cache_version ~= "6.0" then
+    -- Check cache version (support current 6.1 and legacy 6.0)
+    if not SUPPORTED_CACHE_VERSIONS[data.cache_version] then
         logger.warn("CacheManager: Cache version mismatch, ignoring")
-        AIHelper:log("CacheManager: Cache version mismatch (found " .. tostring(data.cache_version) .. ", expected 6.0)")
+        AIHelper:log("CacheManager: Cache version mismatch (found " .. tostring(data.cache_version) .. ", expected 6.0 or 6.1)")
         return nil
     end
     
@@ -385,7 +638,7 @@ function CacheManager:serializeToFile(f, obj, indent, seen)
         f:write("{\n")
         local child_indent = indent .. "  "
         for k, v in pairs(obj) do
-            if type(v) ~= "function" and type(v) ~= "userdata" and type(v) ~= "thread" then
+            if type(v) ~= "function" and type(v) ~= "userdata" and type(v) ~= "thread" and (type(k) ~= "string" or k:sub(1, 1) ~= "_") then
                 f:write(child_indent)
                 if type(k) == "string" then
                     if k:match("^[%a_][%w_]*$") then
@@ -428,7 +681,7 @@ function CacheManager:serialize(obj, indent, seen)
         seen[obj] = true
         local parts = {}
         for k, v in pairs(obj) do
-            if type(v) ~= "function" and type(v) ~= "userdata" and type(v) ~= "thread" then
+            if type(v) ~= "function" and type(v) ~= "userdata" and type(v) ~= "thread" and (type(k) ~= "string" or k:sub(1, 1) ~= "_") then
                 local key
                 if type(k) == "string" and k:match("^[%a_][%w_]*$") then
                     key = k .. " = "

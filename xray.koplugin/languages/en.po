@@ -81,7 +81,7 @@ msgid "auto_update_ultra"
 msgstr "Ultra: checks every %d pages"
 
 msgid "back_to_reading"
-msgstr "Back"
+msgstr "Back to Reading"
 
 msgid "beta_channel_desc"
 msgstr "The beta channel allows you to receive pre-release versions of the X-Ray plugin. These versions include the latest features and bug fixes but may be [B]less stable[/B] than the regular release."
@@ -122,6 +122,15 @@ msgstr "Fiction"
 msgid "book_type_nonfiction"
 msgstr "Non-Fiction"
 
+msgid "btn_clear_key"
+msgstr "Clear Key"
+
+msgid "btn_clear_keys"
+msgstr "Clear All Keys"
+
+msgid "btn_paste"
+msgstr "Paste"
+
 msgid "cache_cleared"
 msgstr "Cache cleared!\n\nYou can now fetch new data:\nMenu → X-Ray → Fetch AI Data"
 
@@ -137,11 +146,20 @@ msgstr "[Saved]"
 msgid "cancel"
 msgstr "Cancel"
 
+msgid "cancel_scan"
+msgstr "Cancel Scan"
+
 msgid "character_not_found"
 msgstr "No character found matching '%s'"
 
+msgid "clear"
+msgstr "clear"
+
 msgid "close"
 msgstr "Close"
+
+msgid "cloud_setup_title"
+msgstr "Connect via Phone/PC"
 
 msgid "config_default_gemini"
 msgstr "Default (Gemini)"
@@ -154,6 +172,15 @@ msgstr "SET"
 
 msgid "confirm"
 msgstr "Confirm"
+
+msgid "confirm_clear_all_keys"
+msgstr "Are you sure you want to clear all configured API keys and custom endpoints?\n\nThis will remove all saved keys from this device."
+
+msgid "confirm_clear_single_key"
+msgstr "Clear the configured API key for %s?"
+
+msgid "continue_in_background"
+msgstr "Close"
 
 msgid "current_language"
 msgstr "en"
@@ -212,6 +239,9 @@ msgstr "Short"
 msgid "desc_len_v_detailed"
 msgstr "Very Detailed"
 
+msgid "document_unavailable"
+msgstr "Document unavailable"
+
 msgid "dont_ask_again"
 msgstr "Don't ask again"
 
@@ -223,6 +253,18 @@ msgstr "locations"
 
 msgid "entity_not_found"
 msgstr "'%s' was not found as a character or location."
+
+msgid "entity_type_character"
+msgstr "Character"
+
+msgid "entity_type_historical"
+msgstr "Historical Figure"
+
+msgid "entity_type_location"
+msgstr "Location"
+
+msgid "entity_type_term"
+msgstr "Term"
 
 msgid "entity_ui_style_both"
 msgstr "Modern Popup (Both)"
@@ -239,11 +281,26 @@ msgstr "Modern Popup (In-text only)"
 msgid "entity_ui_style_menu"
 msgstr "Modern Popup (Menu only)"
 
+msgid "error"
+msgstr "Error"
+
+msgid "error_api"
+msgstr "AI service unavailable"
+
 msgid "error_api_key_desc"
 msgstr "The API key provided was rejected. Please check your settings and ensure the key is correct."
 
 msgid "error_api_key_title"
 msgstr "Invalid API Key"
+
+msgid "error_busy_author"
+msgstr "Another AI request is already running.\n\nCancel it and fetch author info instead?"
+
+msgid "error_busy_desc"
+msgstr "Another AI request is already running in the background. Please wait for it to finish or try again shortly."
+
+msgid "error_busy_title"
+msgstr "Request in Progress"
 
 msgid "error_extract_text"
 msgstr "Error: Could not extract book text."
@@ -261,7 +318,10 @@ msgid "error_model_not_found_title"
 msgstr "Model Not Found"
 
 msgid "error_no_api_key"
-msgstr "error_no_api_key"
+msgstr "API Key Required"
+
+msgid "error_opening_gallery"
+msgstr "Failed to open image gallery"
 
 msgid "error_parse_desc"
 msgstr "The AI returned a response that could not be processed. This might be a temporary glitch."
@@ -281,6 +341,9 @@ msgstr "The AI service is temporarily unavailable or overloaded. Please try agai
 msgid "error_service_down_title"
 msgstr "Service Unavailable"
 
+msgid "error_timeout"
+msgstr "Request timed out"
+
 msgid "error_timeout_desc"
 msgstr "The request took too long. This can happen with complex books or slow network connections."
 
@@ -292,6 +355,18 @@ msgstr "An unexpected error occurred: %s"
 
 msgid "error_unknown_title"
 msgstr "Fetch Failed"
+
+msgid "evolution_disabled"
+msgstr "Disabled"
+
+msgid "evolution_enabled"
+msgstr "Enabled"
+
+msgid "evolution_setting_desc"
+msgstr "Story Arc tracks how characters, locations, and terms evolve across chapters and milestones.\n\nDisabling this will hide the Story Arc button from lookup popups and detail dialogs."
+
+msgid "evolution_title"
+msgstr "Story Arc: %s"
 
 msgid "extracting_more_characters"
 msgstr "Extracting additional characters..."
@@ -309,7 +384,7 @@ msgid "fetch_successful"
 msgstr "Fetch successful"
 
 msgid "fetching_ai"
-msgstr "Fetching AI..."
+msgstr "Fetching X-Ray..."
 
 msgid "fetching_author"
 msgstr "Fetching Author..."
@@ -328,6 +403,90 @@ msgstr "Find Mentions"
 
 msgid "full_book_option"
 msgstr "Full Book Mode"
+
+msgid "gemini_key_hint"
+msgstr "Enter your free Gemini key from Google AI Studio (starts with AQ. or AIzaSy...):"
+
+msgid "horizon_1"
+msgstr "1 Chapter Ahead"
+
+msgid "horizon_2"
+msgstr "2 Chapters Ahead"
+
+msgid "horizon_3"
+msgstr "3 Chapters Ahead"
+
+msgid "horizon_5"
+msgstr "5 Chapters Ahead"
+
+msgid "horizon_off"
+msgstr "Off (Current Only)"
+
+msgid "illustration"
+msgstr "Illustration"
+
+msgid "img_extract_failed"
+msgstr "Could not extract image file."
+
+msgid "img_no_favorites"
+msgstr "No favorites yet.\n\nUse the ⋮ menu on any image to add it to your favorites."
+
+msgid "img_no_hidden"
+msgstr "No hidden images.\n\nUse the ⋮ menu on any image in the gallery to hide decorative illustrations or drop caps."
+
+msgid "img_no_images"
+msgstr "No images found for this tab/filter.\n\nExtracting or scanning images from book..."
+
+msgid "img_no_series"
+msgstr "No series references saved.\n\nUse the ⋮ menu on any map to save it to your series references."
+
+msgid "img_no_series_detected"
+msgstr "This book is not part of a recognized series.\n\nSeries references are only available for books in a series."
+
+msgid "img_rename_title"
+msgstr "Rename Label"
+
+msgid "img_reveal"
+msgstr "Reveal"
+
+msgid "img_spoiler_confirm"
+msgstr "This image appears on page %d (past your current reading progress). Reveal image?"
+
+msgid "img_spoiler_locked"
+msgstr "Locked"
+
+msgid "img_tab_all"
+msgstr "All"
+
+msgid "img_tab_favorites"
+msgstr "Favorites"
+
+msgid "img_tab_series"
+msgstr "Series"
+
+msgid "img_untitled"
+msgstr "Image"
+
+msgid "import_file_not_found"
+msgstr "No xray_key.txt file found in storage root or settings directory."
+
+msgid "import_file_success"
+msgstr "Successfully imported %d API key(s) from %s!"
+
+msgid "key_saved"
+msgstr "API key saved!"
+
+msgid "key_status_err"
+msgstr "[ERR] Failed: %s"
+
+msgid "key_status_not_set"
+msgstr "[--] Not configured"
+
+msgid "key_status_ok"
+msgstr "[OK] Connected (%d ms)"
+
+msgid "keys_cleared"
+msgstr "All API keys cleared."
 
 msgid "label_aliases"
 msgstr "Aliases"
@@ -386,6 +545,15 @@ msgstr "Enabled"
 msgid "linked_entries_setting_desc"
 msgstr "Linked Entries automatically connects characters, locations, and historical figures when they are mentioned in each other's descriptions.\n\nDisabling this will hide the [B]Linked Entries[/B] button from detail dialogs."
 
+msgid "linked_none"
+msgstr "No linked entries found for '%s'."
+
+msgid "linked_with_title"
+msgstr "Linked with: %s"
+
+msgid "local_setup_title"
+msgstr "Connect via Local Wi-Fi"
+
 msgid "log_empty"
 msgstr "Log is empty."
 
@@ -403,6 +571,54 @@ msgstr "Looking up '%s'..."
 
 msgid "low_conf_match"
 msgstr "Partial match — showing '%s' for your query. Tap below to fetch the exact term."
+
+msgid "manage_series_add_book"
+msgstr "Add Book…"
+
+msgid "manage_series_already_added"
+msgstr "This book is already in the series roster."
+
+msgid "manage_series_choose_book"
+msgstr "Choose Book to Add"
+
+msgid "manage_series_current_book"
+msgstr "(Current Book)"
+
+msgid "manage_series_custom_index"
+msgstr "Custom number…"
+
+msgid "manage_series_edit_entry"
+msgstr "Edit Volume # & Title"
+
+msgid "manage_series_edit_title"
+msgstr "Edit Book Title"
+
+msgid "manage_series_enter_index"
+msgstr "Enter Volume Number"
+
+msgid "manage_series_name_required"
+msgstr "Please specify a series name before saving."
+
+msgid "manage_series_pick_index"
+msgstr "Select Volume #"
+
+msgid "manage_series_remove_entry"
+msgstr "Remove from Series"
+
+msgid "manage_series_saved"
+msgstr "Series saved."
+
+msgid "manage_series_series_name"
+msgstr "Series Name"
+
+msgid "manage_series_title_label"
+msgstr "Title"
+
+msgid "manage_series_unnamed"
+msgstr "(Tap to name series)"
+
+msgid "manage_series_volume_label"
+msgstr "Volume #"
 
 msgid "manual_pick"
 msgstr "Manual Pick"
@@ -470,11 +686,20 @@ msgstr "Book Type"
 msgid "menu_characters"
 msgstr "Characters"
 
+msgid "menu_clear_all_keys"
+msgstr "Clear All API Keys..."
+
 msgid "menu_clear_cache"
 msgstr "Clear Cache"
 
 msgid "menu_clear_logs"
 msgstr "Clear Logs"
+
+msgid "menu_clear_series_cache"
+msgstr "Clear Series Cache"
+
+msgid "menu_clear_single_key"
+msgstr "Clear %s Key..."
 
 msgid "menu_content_fetch_settings"
 msgstr "Content & Fetch Settings"
@@ -494,6 +719,9 @@ msgstr "Enter custom model..."
 msgid "menu_entity_ui_mode"
 msgstr "Entity Description Style"
 
+msgid "menu_evolution_settings"
+msgstr "Story Arc Settings"
+
 msgid "menu_fetch_author"
 msgstr "Fetch Author Info"
 
@@ -506,11 +734,20 @@ msgstr "Fetch More Terms"
 msgid "menu_fetch_series_context"
 msgstr "Fetch / Refresh Series Context"
 
+msgid "menu_fetch_xray"
+msgstr "Fetch X-Ray Data"
+
 msgid "menu_frequency"
 msgstr "Frequency"
 
 msgid "menu_historical_figures"
 msgstr "Historical Figures"
+
+msgid "menu_images"
+msgstr "Images & Maps"
+
+msgid "menu_import_file"
+msgstr "Import Keys from xray_key.txt"
 
 msgid "menu_language"
 msgstr "Language"
@@ -524,8 +761,23 @@ msgstr "Locations"
 msgid "menu_maintenance"
 msgstr "Maintenance"
 
+msgid "menu_manage_series"
+msgstr "Manage Series"
+
 msgid "menu_mentions_settings"
 msgstr "Mentions Settings"
+
+msgid "menu_paste_clipboard"
+msgstr "Paste %s Key from Clipboard"
+
+msgid "menu_popup_font_size"
+msgstr "Popup Font Size"
+
+msgid "menu_prefetch_horizon"
+msgstr "Prefetch Horizon (Offline Readers)"
+
+msgid "menu_pregenerate_book"
+msgstr "Pre-generate Entire Book"
 
 msgid "menu_primary_ai_model"
 msgstr "Primary AI Model"
@@ -533,17 +785,32 @@ msgstr "Primary AI Model"
 msgid "menu_reasoning_effort"
 msgstr "AI Model Reasoning Effort"
 
+msgid "menu_rebuild_xray"
+msgstr "Rebuild X-Ray Data (Clean Fetch)"
+
 msgid "menu_secondary_ai_model"
 msgstr "Secondary AI Model"
 
 msgid "menu_series_context"
 msgstr "Series Context"
 
+msgid "menu_set_keys_device"
+msgstr "Set API Key from Phone/PC"
+
 msgid "menu_settings"
 msgstr "Settings"
 
+msgid "menu_setup_cloud"
+msgstr "Cloud Relay (Recommended — works anywhere)"
+
+msgid "menu_setup_local"
+msgstr "Local Wi-Fi (Offline LAN)"
+
 msgid "menu_terms"
 msgstr "Glossary"
+
+msgid "menu_test_key"
+msgstr "Re-test"
 
 msgid "menu_timeline"
 msgstr "Timeline"
@@ -563,11 +830,20 @@ msgstr "Unit Converter"
 msgid "menu_update_xray"
 msgstr "Update X-Ray Data (Merge)"
 
+msgid "menu_validate_all_keys"
+msgstr "Test & Validate All API Keys"
+
 msgid "menu_view_config"
 msgstr "View All Config Values"
 
 msgid "menu_view_log"
 msgstr "View Log"
+
+msgid "menu_web_setup"
+msgstr "Set API Key from Phone/PC (QR Code)"
+
+msgid "menu_welcome_quick_setup"
+msgstr "Welcome & Quick Setup..."
 
 msgid "menu_xray"
 msgstr "X-Ray"
@@ -585,7 +861,7 @@ msgid "merge_confirm"
 msgstr "Merge %s into %s? The secondary entry will be deleted and its aliases absorbed."
 
 msgid "merge_duplicates"
-msgstr "Merge Duplicates"
+msgstr "⋈ Merge Duplicates..."
 
 msgid "merge_failed"
 msgstr "Merge failed."
@@ -641,11 +917,17 @@ msgstr "No API key set!"
 msgid "no_author_data_fetch"
 msgstr "No author biography available. Fetch now?"
 
+msgid "no_chapters_found"
+msgstr "No narrative chapters found."
+
 msgid "no_character_data"
-msgstr "No character data yet.\n\nPlease use 'Fetch X-Ray Data' first."
+msgstr "No characters found."
 
 msgid "no_data_prompt"
 msgstr "No X-Ray data found for this book. Would you like to fetch it from AI now?"
+
+msgid "no_document"
+msgstr "No document open."
 
 msgid "no_duplicates_found"
 msgstr "No duplicates found."
@@ -653,11 +935,26 @@ msgstr "No duplicates found."
 msgid "no_historical_data"
 msgstr "No historical figure data yet.\n\nPlease use 'Fetch X-Ray Data' first.\n\nAI will detect real historical\nfigures mentioned in the book."
 
+msgid "no_items"
+msgstr "no_items"
+
+msgid "no_linked_entries"
+msgstr "No linked entries found"
+
 msgid "no_location_data"
 msgstr "No location data yet. Please use 'Fetch X-Ray Data' first."
 
 msgid "no_merges_performed"
 msgstr "No merges performed."
+
+msgid "no_new_text"
+msgstr "No new text was available at your current position; X-Ray is already up to date here."
+
+msgid "no_series_detected"
+msgstr "No series detected for this book"
+
+msgid "no_series_to_clear"
+msgstr "No series detected for this book."
 
 msgid "no_terms_data"
 msgstr "No terms data yet. Please use 'Fetch X-Ray Data' first."
@@ -665,11 +962,20 @@ msgstr "No terms data yet. Please use 'Fetch X-Ray Data' first."
 msgid "no_timeline_data"
 msgstr "No timeline data yet.\n\nPlease use 'Fetch X-Ray Data' first.\n\nAI will show key events in\nchronological order."
 
+msgid "no_toc_found"
+msgstr "No table of contents found in this document."
+
 msgid "ok"
 msgstr "OK"
 
 msgid "pair_rejected"
 msgstr "Pair marked as not a duplicate."
+
+msgid "past_evolution"
+msgstr "Story Arc"
+
+msgid "paste_clipboard_confirm"
+msgstr "Use the API key found in clipboard for %s?"
 
 msgid "path"
 msgstr "plugins/xray.koplugin"
@@ -677,8 +983,62 @@ msgstr "plugins/xray.koplugin"
 msgid "pending_duplicates_prompt"
 msgstr "AI found %d possible duplicate location(s) from the last fetch. Review now?"
 
+msgid "picker_cover_view"
+msgstr "Covers"
+
+msgid "picker_items_count"
+msgstr "%d folders, %d books"
+
+msgid "picker_list_view"
+msgstr "List"
+
+msgid "picker_no_books_found"
+msgstr "No ebook files found in this folder."
+
 msgid "plugin_description"
 msgstr "Transform your reading experience with AI-powered book analysis, just like Amazon Kindle X-Ray!"
+
+msgid "popup_font_size_about"
+msgstr "Popup font sizes automatically adjust based on your current book font size and optimize for languages with complex scripts like Arabic. Use this setting to adjust the overall display to your reading preference."
+
+msgid "popup_font_size_auto"
+msgstr "Auto (Recommended)"
+
+msgid "popup_font_size_desc"
+msgstr "Adjust font size for footnote popups and detail dialogs:"
+
+msgid "popup_font_size_large"
+msgstr "Large"
+
+msgid "popup_font_size_normal"
+msgstr "Normal"
+
+msgid "popup_font_size_small"
+msgstr "Small"
+
+msgid "popup_font_size_xlarge"
+msgstr "Extra Large"
+
+msgid "prefetch_horizon_desc"
+msgstr "Pre-generate upcoming chapters in the background while online, keeping descriptions spoiler-free until you reach them:"
+
+msgid "pregenerate_confirm_text"
+msgstr "This will sequentially scan and analyze all %d chapters in the background. Newly discovered character states, locations, and glossary terms will remain spoiler-free until you reach them.\n\nContinue?"
+
+msgid "pregeneration_complete"
+msgstr "Pre-generation complete!"
+
+msgid "pregeneration_progress"
+msgstr "Pre-generating X-Ray: Chapter %d of %d..."
+
+msgid "pregeneration_started"
+msgstr "Pre-generation started in background."
+
+msgid "pregeneration_stopped"
+msgstr "Pre-generation stopped."
+
+msgid "prev"
+msgstr "Prev"
 
 msgid "quick_menu_title"
 msgstr "X-Ray Quick Menu"
@@ -704,6 +1064,18 @@ msgstr "Medium"
 msgid "reasoning_unset"
 msgstr "Unset (Default)"
 
+msgid "rebuild_confirm_btn"
+msgstr "Rebuild"
+
+msgid "rebuild_confirm_text"
+msgstr "This will discard all cached X-Ray data for this book and fetch fresh data from AI.\n\nContinue?"
+
+msgid "rebuild_confirm_title"
+msgstr "Rebuild X-Ray Data"
+
+msgid "refresh"
+msgstr "Refresh"
+
 msgid "reject_pair"
 msgstr "Reject"
 
@@ -715,6 +1087,9 @@ msgstr "Review"
 
 msgid "save"
 msgstr "Save"
+
+msgid "search"
+msgstr "search"
 
 msgid "search_button"
 msgstr "Search"
@@ -734,6 +1109,9 @@ msgstr "Search Terms"
 msgid "series_ask_later_msg"
 msgstr "Series recap postponed. We will ask again when you open/resume this book."
 
+msgid "series_cache_cleared"
+msgstr "Series cache cleared for '%s'."
+
 msgid "series_context_enabled_toggle"
 msgstr "Enable Series Context"
 
@@ -749,6 +1127,9 @@ msgstr "Series Detected"
 msgid "series_disabled_msg"
 msgstr "Auto-prompt disabled for this book. You can manually fetch recap from X-Ray menu."
 
+msgid "series_link_no_chooser"
+msgstr "File picker is not available on this device."
+
 msgid "series_no_prior_detected"
 msgstr "No prior books detected for this series."
 
@@ -758,8 +1139,23 @@ msgstr "── Prior Books ──"
 msgid "series_prior_label"
 msgstr "[Prior]"
 
+msgid "single_key_cleared"
+msgstr "%s API key cleared."
+
 msgid "skip"
 msgstr "Skip"
+
+msgid "sort_alphabetical"
+msgstr "Alphabetical (A–Z)"
+
+msgid "sort_appearance"
+msgstr "Order of Appearance"
+
+msgid "sort_by"
+msgstr "Sort By"
+
+msgid "sort_frequency"
+msgstr "Frequency of Mentions (Default)"
 
 msgid "spoiler_free_about"
 msgstr "Spoiler-free mode limits AI extraction to the pages you have already read (up to your current page), preventing spoilers from future chapters.\n\n[B]Full Book Mode:[/B] Analyzes the entire book, which [B]may contain spoilers[/B]."
@@ -776,11 +1172,20 @@ msgstr "Select your spoiler preference for X-Ray data:"
 msgid "spoiler_preference_title"
 msgstr "Spoiler Settings"
 
+msgid "start"
+msgstr "Start"
+
 msgid "stop"
 msgstr "Stop"
 
+msgid "stop_pregeneration"
+msgstr "Stop Pre-generation"
+
 msgid "term_not_found"
 msgstr "Term not found."
+
+msgid "testing_api_keys"
+msgstr "Testing API key connections..."
 
 msgid "this_chapter"
 msgstr "This Chapter"
@@ -965,6 +1370,9 @@ msgstr "Wavy"
 msgid "updater_available_header"
 msgstr "X-Ray %s is available!\nYou have %s."
 
+msgid "updater_btn_back"
+msgstr "Back"
+
 msgid "updater_btn_cancel"
 msgstr "Cancel"
 
@@ -979,6 +1387,9 @@ msgstr "Open in browser"
 
 msgid "updater_btn_restart"
 msgstr "Restart"
+
+msgid "updater_btn_view_notes"
+msgstr "View full release notes"
 
 msgid "updater_cancelled_check"
 msgstr "Update check cancelled."
@@ -1013,6 +1424,9 @@ msgstr "Error checking for updates: %s"
 msgid "updater_no_asset"
 msgstr "No automatic update file was found.\n\nOpen the releases page on GitHub?"
 
+msgid "updater_release_notes_title"
+msgstr "X-Ray %s Release Notes"
+
 msgid "updater_success_restart"
 msgstr "X-Ray %s successfully installed.\n\nRestart KOReader to apply the update?"
 
@@ -1027,6 +1441,90 @@ msgstr "Updating X-Ray..."
 
 msgid "val"
 msgstr "???"
+
+msgid "validate_keys_title"
+msgstr "API Key Status & Validation"
+
+msgid "web_setup_local_unsupported"
+msgstr "Local Wi-Fi server is not supported on Kindle devices due to OS firewall restrictions. Please use Cloud Relay."
+
+msgid "web_setup_msg"
+msgstr "1. Connect your phone/PC to the same Wi-Fi.\n2. Scan this QR code or visit:\n\n%s\n\n3. Paste your API key and tap Save."
+
+msgid "web_setup_no_wifi"
+msgstr "Wi-Fi is disconnected. Please connect to Wi-Fi to use Web Setup."
+
+msgid "web_setup_success"
+msgstr "API key for %s received and saved!"
+
+msgid "web_setup_title"
+msgstr "Connect via Phone/PC"
+
+msgid "welcome_action_ask_later"
+msgstr "Ask Me Later"
+
+msgid "welcome_action_continue"
+msgstr "Continue"
+
+msgid "welcome_action_dont_ask"
+msgstr "Don't Ask Again"
+
+msgid "welcome_btn_import_now"
+msgstr "Import Now"
+
+msgid "welcome_desc"
+msgstr "To get started, choose how you would like to connect your API key:"
+
+msgid "welcome_file_guide_desc"
+msgstr "How to configure API keys via text file:\n\n1. Create a file named 'xray_key.txt' on your device or computer.\n2. Place it in your KOReader folder (e.g. koreader/ or koreader/settings/).\n3. Add your key inside on a single line:\n   • Gemini: gemini = YOUR_KEY (or simply paste raw key)\n   • OpenAI: openai = sk-...\n   • DeepSeek / Claude: deepseek = ..., claude = ...\n4. Tap 'Import Now' below to load your keys.\n\nManual Config: You can also edit koreader/plugins/xray.koplugin/xray_config.lua."
+
+msgid "welcome_file_guide_scan"
+msgstr "Scan QR to view API Key Setup wiki guide"
+
+msgid "welcome_file_guide_title"
+msgstr "Config & Text File Setup..."
+
+msgid "welcome_headline"
+msgstr "Set Up AI Provider"
+
+msgid "welcome_no_file_found"
+msgstr "No xray_key.txt found in KOReader directory."
+
+msgid "welcome_opt_all_desc"
+msgstr "Configure custom endpoints, OpenAI, DeepSeek, Claude, or OpenRouter."
+
+msgid "welcome_opt_all_title"
+msgstr "Open All Provider Settings"
+
+msgid "welcome_opt_ereader_desc"
+msgstr "Type or paste your API key directly using the on-screen keyboard."
+
+msgid "welcome_opt_ereader_title"
+msgstr "Enter Key on E-Reader"
+
+msgid "welcome_opt_file_desc"
+msgstr "Place key in koreader/settings/xray_key.txt or select existing configured provider."
+
+msgid "welcome_opt_file_title"
+msgstr "Import via Text File (xray_key.txt) or Config"
+
+msgid "welcome_opt_phone_desc"
+msgstr "Scan a QR code to enter your key online via Cloud Relay or local Wi-Fi."
+
+msgid "welcome_opt_phone_title"
+msgstr "Set from Phone/PC (Recommended)"
+
+msgid "welcome_opt_skip_desc"
+msgstr "Use local word counts, reading metrics, and cached series info without AI."
+
+msgid "welcome_opt_skip_title"
+msgstr "Skip for Now (Offline Features Only)"
+
+msgid "welcome_select_provider"
+msgstr "Select AI Provider"
+
+msgid "welcome_tag"
+msgstr "WELCOME TO X-RAY"
 
 msgid "xray_disabled_label"
 msgstr "Disabled"

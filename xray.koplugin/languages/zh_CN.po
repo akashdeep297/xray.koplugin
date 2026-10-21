@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"Language-Team: Zh_cn\n"
+"Language-Team: Chinese (Simplified)\n"
 "Language: zh_CN\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
@@ -31,7 +31,7 @@ msgstr "成功合并了 %d 对重复项。"
 
 # en-hash: a33bcf890b6eb6b64b4e272f79e05eda
 msgid "ai_scan"
-msgstr "AI Scan"
+msgstr "AI 扫描"
 
 # en-hash: aeb5711552b5cd7ae34cc3c3393052f8
 msgid "ai_scanning_duplicates"
@@ -39,7 +39,7 @@ msgstr "AI 正在扫描重复项..."
 
 # en-hash: ad608bec35300c1dbb0180723f2f6b9f
 msgid "ask_later"
-msgstr "Ask Later"
+msgstr "稍后询问"
 
 # en-hash: bff74eab9088ad053737e6f0d424ea7e
 msgid "author_born"
@@ -105,9 +105,9 @@ msgstr "稀疏：最多每 30 分钟"
 msgid "auto_update_ultra"
 msgstr "极速：每%d页检查一次"
 
-# en-hash: 0557fa923dcee4d0f86b1409f5c2167f
+# en-hash: a9d418644a14acc5d9622ca060895802
 msgid "back_to_reading"
-msgstr "回到阅读"
+msgstr "返回阅读"
 
 # en-hash: 5fcd6ed2b6f2c21bc5c936cf44c36b37
 msgid "beta_channel_desc"
@@ -161,6 +161,18 @@ msgstr "虚构"
 msgid "book_type_nonfiction"
 msgstr "非虚构"
 
+# en-hash: 7deeb207a3f824e059410b7f6f118e60
+msgid "btn_clear_key"
+msgstr "清除密钥"
+
+# en-hash: 9cf1692949f390c46b8cfb9d074674b2
+msgid "btn_clear_keys"
+msgstr "清除所有密钥"
+
+# en-hash: 36bb6559696dc9124986ae120515984f
+msgid "btn_paste"
+msgstr "粘贴"
+
 # en-hash: cd00fdfb57dccc660b305e787262e649
 msgid "cache_cleared"
 msgstr "缓存已清除！\n\n现在可以获取新数据：\n菜单 → X-Ray → 获取 AI 数据"
@@ -181,13 +193,25 @@ msgstr "已保存到缓存！"
 msgid "cancel"
 msgstr "取消"
 
+# en-hash: 8ca52642289980168e6599c23ed1a785
+msgid "cancel_scan"
+msgstr "取消扫描"
+
 # en-hash: 261d30af0907fa3e87d73d7719d2b4ef
 msgid "character_not_found"
 msgstr "未找到匹配“%s”的角色"
 
+# en-hash: 01bc6f8efa4202821e95f4fdf6298b30
+msgid "clear"
+msgstr "清除"
+
 # en-hash: d3d2e617335f08df83599665eef8a418
 msgid "close"
 msgstr "关闭"
+
+# en-hash: 400a15f44cdb7cf1b903d40d661c98c4
+msgid "cloud_setup_title"
+msgstr "通过手机 / 电脑连接"
 
 # en-hash: 3441bb13db3b069cccbba18579ae99f2
 msgid "config_default_gemini"
@@ -203,7 +227,19 @@ msgstr "已设置"
 
 # en-hash: 70d9be9b139893aa6c69b5e77e614311
 msgid "confirm"
-msgstr "Confirm"
+msgstr "确认"
+
+# en-hash: af56aa659f5ec4ce42bb02c3b75dd111
+msgid "confirm_clear_all_keys"
+msgstr "确定要清除所有已配置的 API 密钥和自定义接口吗？\n\n此操作将从此设备中移除所有已保存的密钥。"
+
+# en-hash: dd6eee404e54eafd92e56d09cb4848f3
+msgid "confirm_clear_single_key"
+msgstr "确定要清除 %s 的已配置 API 密钥吗？"
+
+# en-hash: d3d2e617335f08df83599665eef8a418
+msgid "continue_in_background"
+msgstr "关闭"
 
 # en-hash: 9cfefed8fb9497baa5cd519d7d2bb5d7
 msgid "current_language"
@@ -281,6 +317,10 @@ msgstr "短"
 msgid "desc_len_v_detailed"
 msgstr "非常详细"
 
+# en-hash: 2896e8f581f9181834e98580adf8cfff
+msgid "document_unavailable"
+msgstr "文档不可用"
+
 # en-hash: 7be0e84edd4626f6b7d42f1e8174f118
 msgid "dont_ask_again"
 msgstr "不再询问此书"
@@ -296,6 +336,22 @@ msgstr "地点"
 # en-hash: b972b14200d0fad941304c0b361a18f0
 msgid "entity_not_found"
 msgstr "未发现 '%s' 为角色或地点。"
+
+# en-hash: 76a40e4f974fd895a0a2598c1cee28b4
+msgid "entity_type_character"
+msgstr "角色"
+
+# en-hash: adb9c82a7733b6bc485275e01bba6eac
+msgid "entity_type_historical"
+msgstr "历史人物"
+
+# en-hash: ce5bf551379459c1c61d2a204061c455
+msgid "entity_type_location"
+msgstr "地点"
+
+# en-hash: cf5f3091e30dee6597885d8c0e0c357f
+msgid "entity_type_term"
+msgstr "术语"
 
 # en-hash: 76e73569f84e76aa9de514fea51ef9f3
 msgid "entity_ui_style_both"
@@ -317,6 +373,14 @@ msgstr "现代弹窗 (仅书中)"
 msgid "entity_ui_style_menu"
 msgstr "现代弹窗 (仅菜单)"
 
+# en-hash: 902b0d55fddef6f8d651fe1035b7d4bd
+msgid "error"
+msgstr "错误"
+
+# en-hash: 6b844e936008c2aafa83c80176622884
+msgid "error_api"
+msgstr "AI 服务不可用"
+
 # en-hash: 68007307953d58fd56bdcd07d62f3e3f
 msgid "error_api_key_desc"
 msgstr "提供的 API Key 被拒绝。请检查您的设置并确保 Key 正确无误。"
@@ -324,6 +388,18 @@ msgstr "提供的 API Key 被拒绝。请检查您的设置并确保 Key 正确�
 # en-hash: 4b6886b5038ca14e978a72f01df1fe6d
 msgid "error_api_key_title"
 msgstr "API Key 无效"
+
+# en-hash: d1345ddd7c09ae874feee020dcdb908f
+msgid "error_busy_author"
+msgstr "另一个 AI 请求已在运行。\n\n是否取消它并改为获取作者信息？"
+
+# en-hash: 97b2ecd6aa810d21be9204847d173957
+msgid "error_busy_desc"
+msgstr "另一个 AI 请求已在后台运行。请等待其完成，或稍后重试。"
+
+# en-hash: 1838029eb098962dd8f401b27abd347c
+msgid "error_busy_title"
+msgstr "正在处理请求"
 
 # en-hash: 8a92a303055af14321f3cc7f644623fe
 msgid "error_extract_text"
@@ -345,9 +421,13 @@ msgstr "所选 AI 模型不可用或终端 URL 不正确。"
 msgid "error_model_not_found_title"
 msgstr "模型未找到"
 
-# en-hash: 623d63b7e802196197989d25dde5e13b
+# en-hash: 52f3d028dbfc9859df0fd3417eb58d75
 msgid "error_no_api_key"
-msgstr "错误：未设置 API 密钥"
+msgstr "需要 API 密钥"
+
+# en-hash: 64a497eb7dda1c38fdb732a8ea236bae
+msgid "error_opening_gallery"
+msgstr "打开图库失败"
 
 # en-hash: e7b0af2be5bf56ed033f222a42ffd884
 msgid "error_parse_desc"
@@ -373,6 +453,10 @@ msgstr "AI 服务暂时不可用或过载。请在几分钟后重试。"
 msgid "error_service_down_title"
 msgstr "服务不可用"
 
+# en-hash: 2e00df16667de68033b771bf907f0223
+msgid "error_timeout"
+msgstr "请求超时"
+
 # en-hash: 41fd6797646e09ef2fb1024cd8a2b134
 msgid "error_timeout_desc"
 msgstr "请求耗时过长。这通常发生于内容复杂的书籍或网络连接较慢时。"
@@ -388,6 +472,22 @@ msgstr "发生了一个意外错误：%s"
 # en-hash: 12fb24de361ff91915001561cfa9fdc8
 msgid "error_unknown_title"
 msgstr "获取失败"
+
+# en-hash: b9f5c797ebbf55adccdd8539a65a0241
+msgid "evolution_disabled"
+msgstr "已禁用"
+
+# en-hash: 00d23a76e43b46dae9ec7aa9dcbebb32
+msgid "evolution_enabled"
+msgstr "已启用"
+
+# en-hash: a60a71af2508ebb8958b115204d602f8
+msgid "evolution_setting_desc"
+msgstr "实体演进功能追踪角色、地点和术语在各章节及里程碑中的变化。\n\n禁用此功能将隐藏查找弹窗和详情对话框中的“演进”按钮。"
+
+# en-hash: 8a193135a3bc4b4998dfc09f31602b3f
+msgid "evolution_title"
+msgstr "演变"
 
 # en-hash: bd109e1437d54acaada2eb31eebd39d2
 msgid "extracting_more_characters"
@@ -409,9 +509,9 @@ msgstr "未发现 '%s' 的 X-Ray 数据。是否要查询？"
 msgid "fetch_successful"
 msgstr "获取成功"
 
-# en-hash: cba18edc0f67f3912f12b0e5cff30ad5
+# en-hash: 628671947a82f87c18a98ee9b6ff8b00
 msgid "fetching_ai"
-msgstr "正在分析书籍以生成 X-Ray 数据..."
+msgstr "正在获取 X-Ray..."
 
 # en-hash: cfecb2031470d0e28420642fc37ab55f
 msgid "fetching_author"
@@ -436,6 +536,118 @@ msgstr "查找提及"
 # en-hash: 68aeeb5f5f2b6deb964d2c1cebfe0e62
 msgid "full_book_option"
 msgstr "整本书模式"
+
+# en-hash: 224900ca5b99a949b6fe8a5c0360f5ff
+msgid "gemini_key_hint"
+msgstr "输入 Google AI Studio 免费获取的 Gemini 密钥（以 AQ. 或 AIzaSy... 开头）："
+
+# en-hash: f850d33c4743163bf7e06b8fde0855a6
+msgid "horizon_1"
+msgstr "提前 1 章"
+
+# en-hash: b93160631e7a4c86e26e599b133cf5ef
+msgid "horizon_2"
+msgstr "提前 2 章"
+
+# en-hash: aef4a7c7b9ebcb82dca9ac6a8ebb0ba1
+msgid "horizon_3"
+msgstr "提前 3 章"
+
+# en-hash: 08b431a0304ccf08e5e44cd9c5ef91b5
+msgid "horizon_5"
+msgstr "提前 5 章"
+
+# en-hash: 0ebfde96e47052f9ce95f781fada228a
+msgid "horizon_off"
+msgstr "关闭（仅当前章节）"
+
+# en-hash: 33dca68e340b8d6c21472341130cf45a
+msgid "illustration"
+msgstr "插图"
+
+# en-hash: fe63191987f62b9e4806e376671ed335
+msgid "img_extract_failed"
+msgstr "无法提取图片文件。"
+
+# en-hash: 30936c8b483b8b104a4ad7821ce2262b
+msgid "img_no_favorites"
+msgstr "暂无收藏。\n\n在任何图片上使用 ⋮ 菜单即可将其添加到收藏。"
+
+# en-hash: c3e4c8dd2122260b0c4e14d6509e62ca
+msgid "img_no_hidden"
+msgstr "没有隐藏的图片。\n\n在图库中的任何图片上使用 ⋮ 菜单即可隐藏装饰性插图或首字下沉。"
+
+# en-hash: 95407637295cd7c30378be19be6e36cb
+msgid "img_no_images"
+msgstr "未找到此标签/过滤器的图片。\n\n正在从书籍中提取或扫描图片..."
+
+# en-hash: 74ab2b6d760dc64ea26012a4fca84490
+msgid "img_no_series"
+msgstr "未保存系列参考资料。\n\n在任何地图上使用 ⋮ 菜单即可将其保存到系列参考资料中。"
+
+# en-hash: 8df91db55dbf3ca2b7410a0e9aa875a8
+msgid "img_no_series_detected"
+msgstr "本书不属于任何已识别的系列。\n\n系列参考仅适用于系列丛书。"
+
+# en-hash: 52366b2ac097fd22d80d475b8b125d8c
+msgid "img_rename_title"
+msgstr "重命名标签"
+
+# en-hash: 393c3f5ea8ad35c02691d507bdbb31b0
+msgid "img_reveal"
+msgstr "显示"
+
+# en-hash: 646ef4f9024779f1a04ee945deffb8d5
+msgid "img_spoiler_confirm"
+msgstr "该图片位于第 %d 页（超出您当前的阅读进度）。是否显示图片？"
+
+# en-hash: d0f2e5376298c880665077b565ffd7dd
+msgid "img_spoiler_locked"
+msgstr "已锁定"
+
+# en-hash: b1c94ca2fbc3e78fc30069c8d0f01680
+msgid "img_tab_all"
+msgstr "全部"
+
+# en-hash: d78986947356ddd37b43d57df289dee9
+msgid "img_tab_favorites"
+msgstr "收藏"
+
+# en-hash: 9d948e617b083222afc868add2f50ec2
+msgid "img_tab_series"
+msgstr "系列"
+
+# en-hash: be53a0541a6d36f6ecb879fa2c584b08
+msgid "img_untitled"
+msgstr "图片"
+
+# en-hash: 57519cae872270f11151178ce007fd53
+msgid "import_file_not_found"
+msgstr "在存储根目录或设置目录中未找到 xray_key.txt 文件。"
+
+# en-hash: 7a40718b9edbd414f46df5dd7d9d96b2
+msgid "import_file_success"
+msgstr "已成功从 %2$s 导入 %1$d 个 API 密钥！"
+
+# en-hash: 7fc7ee757e25b4fa21f3c74e888e9103
+msgid "key_saved"
+msgstr "API 密钥已保存！"
+
+# en-hash: 46d812c9b950c3de4557b539f7c32634
+msgid "key_status_err"
+msgstr "[ERR] 失败：%s"
+
+# en-hash: 0314635e45812438980e1ef245848537
+msgid "key_status_not_set"
+msgstr "[--] 未配置"
+
+# en-hash: 36fb433675bfba1852e2bc20f946afb9
+msgid "key_status_ok"
+msgstr "[OK] 已连接（%d 毫秒）"
+
+# en-hash: 27828475d7e3158c09df57d723b02ba4
+msgid "keys_cleared"
+msgstr "所有 API 密钥已清除。"
 
 # en-hash: 9ab81f57823f6aeb02362291f23883e6
 msgid "label_aliases"
@@ -495,7 +707,7 @@ msgstr "语言已更改。重新打开菜单以查看更改。"
 
 # en-hash: 61057a0c84605444201929bdd72014f0
 msgid "later"
-msgstr "Later"
+msgstr "稍后"
 
 # en-hash: 94f97454f5a2c6bbca33f92d4818fcef
 msgid "linked_entries"
@@ -512,6 +724,18 @@ msgstr "已启用"
 # en-hash: f2cb4c8134446083c3d2859f02c963f6
 msgid "linked_entries_setting_desc"
 msgstr "“关联条目”会在角色、地点和历史人物在彼此的描述中被提到时自动建立连接。\n\n禁用此功能将隐藏详情对话框中的“关联条目”按钮。"
+
+# en-hash: 75c2e35dd42abd75cdb8a9d4b0da8c20
+msgid "linked_none"
+msgstr "未找到 '%s' 的关联条目。"
+
+# en-hash: 87388d7588da3ecf170e33b01d82dc2f
+msgid "linked_with_title"
+msgstr "关联: %s"
+
+# en-hash: 08ea860427184895725e398c5ef821b1
+msgid "local_setup_title"
+msgstr "通过本地 Wi-Fi 连接"
 
 # en-hash: db644ab64bb392cf0d28dfd9cc2c0372
 msgid "log_empty"
@@ -537,9 +761,73 @@ msgstr "正在查询 '%s'..."
 msgid "low_conf_match"
 msgstr "部分匹配 — 已显示“%s”的关联信息。点击下方重新获取精确词条。"
 
+# en-hash: 8de3f0d375e174f5e13248da04a2e010
+msgid "manage_series_add_book"
+msgstr "添加书籍…"
+
+# en-hash: c062ba6f0bf6cfa159d59578ed73c116
+msgid "manage_series_already_added"
+msgstr "此书已在系列列表中。"
+
+# en-hash: 2d0b508f5a428c8364b2edd4c7ee81ce
+msgid "manage_series_choose_book"
+msgstr "选择要添加的书籍"
+
+# en-hash: ccb28aae73c0fa2f224f85843bc776ab
+msgid "manage_series_current_book"
+msgstr "（当前书籍）"
+
+# en-hash: 452bd296984fe704e30fe4c167a505ee
+msgid "manage_series_custom_index"
+msgstr "自定义编号…"
+
+# en-hash: f850ec88574a6b5332fc1471dce88a39
+msgid "manage_series_edit_entry"
+msgstr "编辑卷号与标题"
+
+# en-hash: d51cac3bcb2c9caf1608d6a8f5fb6cc0
+msgid "manage_series_edit_title"
+msgstr "编辑书籍标题"
+
+# en-hash: 6908c2ddc1c1ee02590ca5ee11878ef2
+msgid "manage_series_enter_index"
+msgstr "输入卷号"
+
+# en-hash: 7cc4900dc501cabf3a477278da440bb4
+msgid "manage_series_name_required"
+msgstr "保存前请指定系列名称。"
+
+# en-hash: 0cd58bbe5e1e8aa133266dc334323ac2
+msgid "manage_series_pick_index"
+msgstr "选择卷号"
+
+# en-hash: 42747cf1899503ce102405167611ad71
+msgid "manage_series_remove_entry"
+msgstr "从系列中移除"
+
+# en-hash: feef400b2d3d25987c5bf362608712a8
+msgid "manage_series_saved"
+msgstr "系列已保存。"
+
+# en-hash: cb10d930e64c65895417dccf39caa964
+msgid "manage_series_series_name"
+msgstr "系列名称"
+
+# en-hash: b78a3223503896721cca1303f776159b
+msgid "manage_series_title_label"
+msgstr "标题"
+
+# en-hash: cfda50147324ea4ffe8d43abcd31dd3d
+msgid "manage_series_unnamed"
+msgstr "（点击命名系列）"
+
+# en-hash: 156542f5bb1113424fe45e93f664ca32
+msgid "manage_series_volume_label"
+msgstr "卷号"
+
 # en-hash: 6ca35323241366b4da17cd03396f1f69
 msgid "manual_pick"
-msgstr "Manual Pick"
+msgstr "手动挑选"
 
 # en-hash: 9899bf3319fb8c6b34520d599f30281e
 msgid "mention_dismiss_btn"
@@ -625,6 +913,10 @@ msgstr "Book Mode"
 msgid "menu_characters"
 msgstr "角色"
 
+# en-hash: d842d358ea8d0d431df1113c927b3629
+msgid "menu_clear_all_keys"
+msgstr "清除所有 API 密钥..."
+
 # en-hash: 06f4f7bd90b1c8a0145d18ee55c265c4
 msgid "menu_clear_cache"
 msgstr "清除缓存"
@@ -632,6 +924,14 @@ msgstr "清除缓存"
 # en-hash: 67fd6c2ed402914b08701f21af350cc5
 msgid "menu_clear_logs"
 msgstr "清除日志"
+
+# en-hash: edcf008bae916e157620688fbff8d980
+msgid "menu_clear_series_cache"
+msgstr "清除系列缓存"
+
+# en-hash: ebdd9cc3e307ed530b80afc1b698a302
+msgid "menu_clear_single_key"
+msgstr "清除 %s 密钥..."
 
 # en-hash: 5c4a6c4395765ab86fc49b6c957525d9
 msgid "menu_content_fetch_settings"
@@ -657,6 +957,10 @@ msgstr "输入自定义模型..."
 msgid "menu_entity_ui_mode"
 msgstr "实体描述显示样式"
 
+# en-hash: 54c388986a89f527cc5cbdcde63a7c61
+msgid "menu_evolution_settings"
+msgstr "演进设置"
+
 # en-hash: c1b19dc83bcbcf0c634af5164ac2f24f
 msgid "menu_fetch_author"
 msgstr "获取作者信息 (AI)"
@@ -671,7 +975,11 @@ msgstr "获取更多术语"
 
 # en-hash: f0d29ae92c638538610d26014bda7269
 msgid "menu_fetch_series_context"
-msgstr "获取/刷新 Series Context"
+msgstr "获取 / 刷新系列背景信息"
+
+# en-hash: b8b0b262311d61e02603a9141ec1d8a2
+msgid "menu_fetch_xray"
+msgstr "获取 X-Ray 数据"
 
 # en-hash: 7cf395303ce3665a9834721d4b748e4b
 msgid "menu_frequency"
@@ -680,6 +988,14 @@ msgstr "频率"
 # en-hash: 60b01aa51c38e7a952d2760bf1584915
 msgid "menu_historical_figures"
 msgstr "历史人物"
+
+# en-hash: 073096c9e6fbe0599a7c64e0e7a665cb
+msgid "menu_images"
+msgstr "图片与地图"
+
+# en-hash: 31a20a82ddb0aada27aab20c1352115f
+msgid "menu_import_file"
+msgstr "从 xray_key.txt 导入密钥"
 
 # en-hash: 4994a8ffeba4ac3140beb89e8d41f174
 msgid "menu_language"
@@ -697,9 +1013,29 @@ msgstr "地点"
 msgid "menu_maintenance"
 msgstr "维护"
 
+# en-hash: 853bc97f601398edb9bfc5415ad553bd
+msgid "menu_manage_series"
+msgstr "管理系列"
+
 # en-hash: 2c126ee6ce85ef471a3a0e096c78b724
 msgid "menu_mentions_settings"
 msgstr "提及设置"
+
+# en-hash: ed2a15d3eeee0693f0274e6b772fd466
+msgid "menu_paste_clipboard"
+msgstr "从剪贴板粘贴 %s 密钥"
+
+# en-hash: f3ab2ad220b458e8cd144bc464038505
+msgid "menu_popup_font_size"
+msgstr "弹出窗口字号"
+
+# en-hash: 48a3995863adcc59ade43533a3a4f7ff
+msgid "menu_prefetch_horizon"
+msgstr "预取范围（离线阅读）"
+
+# en-hash: 523ae7a3cffca13a26ef27ca7f45b5a3
+msgid "menu_pregenerate_book"
+msgstr "预生成整书"
 
 # en-hash: f0e87a49b3cb82e4faabd5fc3729e8e8
 msgid "menu_primary_ai_model"
@@ -709,6 +1045,10 @@ msgstr "主位 AI 模型"
 msgid "menu_reasoning_effort"
 msgstr "AI 推理深度"
 
+# en-hash: e6715670e7b8c78618954705045a1599
+msgid "menu_rebuild_xray"
+msgstr "重建 X-Ray 数据 (全新获取)"
+
 # en-hash: 3e8a42af68c64edd3ce4f9d3d4da0147
 msgid "menu_secondary_ai_model"
 msgstr "次位 AI 模型"
@@ -717,13 +1057,29 @@ msgstr "次位 AI 模型"
 msgid "menu_series_context"
 msgstr "系列上下文"
 
+# en-hash: c1cd902a55171a323ff6504b0dfdb405
+msgid "menu_set_keys_device"
+msgstr "从手机 / 电脑设置 API 密钥"
+
 # en-hash: f4f70727dc34561dfde1a3c529b6205c
 msgid "menu_settings"
 msgstr "设置"
 
+# en-hash: 476ca4e2e359e5560dc4ab4ead44725c
+msgid "menu_setup_cloud"
+msgstr "云端中继（推荐 — 随时随地可用）"
+
+# en-hash: cce94c5e2e1e515981d108a91b9a2bdc
+msgid "menu_setup_local"
+msgstr "本地 Wi-Fi（离线局域网）"
+
 # en-hash: 31d109d162629f8d0cfc8ce8316c0567
 msgid "menu_terms"
 msgstr "术语表"
+
+# en-hash: 6310faa148f6d077593bdad673760e0d
+msgid "menu_test_key"
+msgstr "测试连接"
 
 # en-hash: 3d1f92a565d3b1a61880236e33c49bf3
 msgid "menu_timeline"
@@ -749,6 +1105,10 @@ msgstr "单位转换器"
 msgid "menu_update_xray"
 msgstr "更新 X-Ray 数据 (合并)"
 
+# en-hash: 5f67980bfad5601276847f8b2f74cd19
+msgid "menu_validate_all_keys"
+msgstr "测试并验证所有 API 密钥"
+
 # en-hash: 02c89382dc0b7f202b7d455bf88ab785
 msgid "menu_view_config"
 msgstr "查看所有配置"
@@ -756,6 +1116,14 @@ msgstr "查看所有配置"
 # en-hash: 8f96241822e718c6be629d036f586ca6
 msgid "menu_view_log"
 msgstr "查看日志"
+
+# en-hash: 464b65f46044b81b6b95485f1d38ccfa
+msgid "menu_web_setup"
+msgstr "通过手机 / 电脑配置 API 密钥（二维码）"
+
+# en-hash: a7c2b2011b7d2850cb512d993e312e49
+msgid "menu_welcome_quick_setup"
+msgstr "欢迎与快速配置..."
 
 # en-hash: 0863526e514d88cd2d00b39f8dda0920
 msgid "menu_xray"
@@ -771,15 +1139,15 @@ msgstr "← 返回"
 
 # en-hash: 68be4837f6c739877233e527a996dd00
 msgid "merge_button"
-msgstr "Merge"
+msgstr "合并"
 
 # en-hash: 8bb01dda315086774624ba2e7444a265
 msgid "merge_confirm"
 msgstr "确定将 %s 合并至 %s 吗？次要条目将被删除，其别名将被吸收。"
 
-# en-hash: f05bbbb62dd4920db1277184e3fd98ce
+# en-hash: 288650687add5951b526ac950ce45b03
 msgid "merge_duplicates"
-msgstr "合并重复项..."
+msgstr "⋈ 合并重复项..."
 
 # en-hash: 1a0eb2431b20a745a419931f2f637210
 msgid "merge_failed"
@@ -835,7 +1203,7 @@ msgstr "找到多个“%s”的匹配项。您指的是哪一个？"
 
 # en-hash: cafa45757baae6a9b3e4daafcc454e43
 msgid "new_feature"
-msgstr "New Feature"
+msgstr "新功能"
 
 # en-hash: 10ac3d04253ef7e1ddc73e6091c0cd55
 msgid "next"
@@ -853,13 +1221,21 @@ msgstr "未设置 AI API 密钥！\n\n请在以下路径输入密钥：\n菜单 
 msgid "no_author_data_fetch"
 msgstr "暂无作者信息。\n\n是否要通过 AI 获取？"
 
-# en-hash: 6cbd3b9b2bb981930fa8f38f26ca5f61
+# en-hash: 1f291814f41100bf065758282bfb1f3e
+msgid "no_chapters_found"
+msgstr "未找到叙事章节。"
+
+# en-hash: 18b36cd276b2c5afa9f9cdf198876b20
 msgid "no_character_data"
-msgstr "暂无角色数据。\n\n请先使用“获取 X-Ray 数据”。"
+msgstr "未找到角色。"
 
 # en-hash: 80a4905228688f8ad8ec996803f60ffb
 msgid "no_data_prompt"
 msgstr "未找到此书的 X-Ray 数据。是否现在通过 AI 获取？"
+
+# en-hash: 8c918ead3a0aa5e6b949bf890bb25cb3
+msgid "no_document"
+msgstr "未打开文档。"
 
 # en-hash: f66eabdf2cb216138e5c20cd3f9d890d
 msgid "no_duplicates_found"
@@ -869,6 +1245,14 @@ msgstr "未发现重复项。"
 msgid "no_historical_data"
 msgstr "暂无历史人物数据。\n\n请先使用“获取 X-Ray 数据”。\n\nAI 将自动检测书中提及的真实历史人物。"
 
+# en-hash: 4c58fb13d107106e3765e3f635e64517
+msgid "no_items"
+msgstr "无项目"
+
+# en-hash: 0f1e243d0830d654feef580caac9fd88
+msgid "no_linked_entries"
+msgstr "未找到关联条目"
+
 # en-hash: 4d0e58f2c49ca238a05d2a92486d3d70
 msgid "no_location_data"
 msgstr "暂无地点数据。请先使用“获取 X-Ray 数据”。"
@@ -877,13 +1261,29 @@ msgstr "暂无地点数据。请先使用“获取 X-Ray 数据”。"
 msgid "no_merges_performed"
 msgstr "未执行任何合并。"
 
+# en-hash: 6f19d0bda35aaa9b39c3adc080e31220
+msgid "no_new_text"
+msgstr "当前位置没有可用的新文本；X-Ray 在这里已经是最新的。"
+
+# en-hash: 3ae96dc007966de2542db31b76ff72cd
+msgid "no_series_detected"
+msgstr "未检测到本书的系列信息"
+
+# en-hash: f90c5e84342ce9096a0f72b0fe9c5203
+msgid "no_series_to_clear"
+msgstr "未检测到此书的系列信息。"
+
 # en-hash: 29503d301d509e5cfea9e97daffa9e79
 msgid "no_terms_data"
-msgstr "尚无术语数据。请先使用“Fetch X-Ray Data”。"
+msgstr "暂无词条数据。请先使用“Fetch X-Ray Data”。"
 
 # en-hash: 0c8a85db22b4a3eadf95fe1a55f00c63
 msgid "no_timeline_data"
 msgstr "暂无时间线数据。\n\n请先使用“获取 X-Ray 数据”。\n\nAI 将按时间顺序显示关键事件。"
+
+# en-hash: 5e629935d4d1f381d41aa5df7596bdd2
+msgid "no_toc_found"
+msgstr "文档中未找到目录。"
 
 # en-hash: e0aa021e21dddbd6d8cecec71e9cf564
 msgid "ok"
@@ -891,7 +1291,15 @@ msgstr "确定"
 
 # en-hash: 386b384e3eec6bf9bf55d32b5018de15
 msgid "pair_rejected"
-msgstr "Pair marked as not a duplicate."
+msgstr "已标记此配对不是重复项。"
+
+# en-hash: 98ba558bb9ff6031db51cfb88b0b7ca2
+msgid "past_evolution"
+msgstr "故事线"
+
+# en-hash: b8d4677ac13de48defd22ae1a3fe2479
+msgid "paste_clipboard_confirm"
+msgstr "是否将剪贴板中的 API 密钥用于 %s？"
 
 # en-hash: 607481fc96e754b33650eb171aac9447
 msgid "path"
@@ -901,9 +1309,81 @@ msgstr "plugins/xray.koplugin"
 msgid "pending_duplicates_prompt"
 msgstr "AI 发现了上次获取的 %d 个潜在重复项。现在查看吗？"
 
+# en-hash: 3c74d67fe6539aa42a867a2f7bc6dffc
+msgid "picker_cover_view"
+msgstr "封面"
+
+# en-hash: 7ee4364fa0e2e61963fcd9007342b20c
+msgid "picker_items_count"
+msgstr "%d 个文件夹，%d 本书"
+
+# en-hash: 4ee29ca12c7d126654bd0e5275de6135
+msgid "picker_list_view"
+msgstr "列表"
+
+# en-hash: bec831129824662ffbf6183ac501aa11
+msgid "picker_no_books_found"
+msgstr "该文件夹内未找到电子书。"
+
 # en-hash: d87f433b237815fa419a2ac953956c54
 msgid "plugin_description"
 msgstr "使用 AI 驱动的书籍分析提升您的阅读体验，就像 Kindle X-Ray 一样！"
+
+# en-hash: 389c89fbd48a05af731ab36f38724350
+msgid "popup_font_size_about"
+msgstr "弹出窗口的字号会根据当前书籍的字号自动调整，并针对阿拉伯语等复杂脚本语言进行优化。使用此设置可按个人阅读喜好调整整体显示效果。"
+
+# en-hash: 863ec258c5c61f509ae260a37d2d9107
+msgid "popup_font_size_auto"
+msgstr "自动（推荐）"
+
+# en-hash: dc6490ab9cc5ae91d5179dd59ad3e73a
+msgid "popup_font_size_desc"
+msgstr "调整脚注弹窗和详细信息对话框的字号："
+
+# en-hash: 3a69b34ce86dacb205936a8094f6c743
+msgid "popup_font_size_large"
+msgstr "大"
+
+# en-hash: 960b44c579bc2f6818d2daaf9e4c16f0
+msgid "popup_font_size_normal"
+msgstr "正常"
+
+# en-hash: 2660064e68655415da2628c2ae2f7592
+msgid "popup_font_size_small"
+msgstr "小"
+
+# en-hash: 5d4d8771b47d6c5166952822e552f082
+msgid "popup_font_size_xlarge"
+msgstr "特大"
+
+# en-hash: 3a5b636cdae103a7041a4bd805a590b5
+msgid "prefetch_horizon_desc"
+msgstr "在线时在后台预生成后续章节，在您读到前保持剧透信息隐藏："
+
+# en-hash: dca66de2b9060580aeee1ad0b51381ac
+msgid "pregenerate_confirm_text"
+msgstr "此操作将在后台依次扫描并分析全部 %d 个章节。新发现的角色状态、地点和词汇表项在您读到前将保持隐藏，避免剧透。\n\n是否继续？"
+
+# en-hash: 8474e54bad0a6acdfa4c577f3cce833b
+msgid "pregeneration_complete"
+msgstr "预生成完成！"
+
+# en-hash: b81790e75b057df58035bbf6a562fdd9
+msgid "pregeneration_progress"
+msgstr "正在预生成 X-Ray：第 %d 章，共 %d 章..."
+
+# en-hash: ce0e3b3cdea867bfaf5f6690cc447817
+msgid "pregeneration_started"
+msgstr "已在后台开始预生成。"
+
+# en-hash: 49c78fe423024d32c829cb336052531b
+msgid "pregeneration_stopped"
+msgstr "预生成已停止。"
+
+# en-hash: 14230d11143a03f4330c6433d5032a9d
+msgid "prev"
+msgstr "上一页"
 
 # en-hash: 136dbfc383f7b6799dbdcb4b37c65d13
 msgid "quick_menu_title"
@@ -911,11 +1391,11 @@ msgstr "X-Ray 快捷菜单"
 
 # en-hash: decbe415d8accca7c2c16d48a79ee934
 msgid "read_more"
-msgstr "Read More"
+msgstr "阅读更多"
 
 # en-hash: fffcb4d1e12c96b2f571f77ad25878b8
 msgid "reason"
-msgstr "Reason"
+msgstr "原因"
 
 # en-hash: 1ec7919a887b228482b4fd9a80fcd324
 msgid "reasoning_about"
@@ -937,9 +1417,25 @@ msgstr "中"
 msgid "reasoning_unset"
 msgstr "未设置（默认）"
 
+# en-hash: 1c6aac0280240c97962b30423f1f852b
+msgid "rebuild_confirm_btn"
+msgstr "重建"
+
+# en-hash: 0b9d064b6a4725acbe72220a8b042acc
+msgid "rebuild_confirm_text"
+msgstr "这将清除此书所有缓存的 X-Ray 数据，并从 AI 获取最新数据。\n\n是否继续？"
+
+# en-hash: 28d57012d4eada5bfcadc8447e1550ea
+msgid "rebuild_confirm_title"
+msgstr "重建 X-Ray 数据"
+
+# en-hash: 63a6a88c066880c5ac42394a22803ca6
+msgid "refresh"
+msgstr "刷新"
+
 # en-hash: d98ac12774fca5c3cbaffe276840c55f
 msgid "reject_pair"
-msgstr "Reject"
+msgstr "拒绝"
 
 # en-hash: 88e790884cd8072ac5a804be29a0a287
 msgid "relookup_button"
@@ -947,11 +1443,15 @@ msgstr "重新查询“%s”"
 
 # en-hash: 457dd55184faedb7885afd4009d70163
 msgid "review"
-msgstr "Review"
+msgstr "查看"
 
 # en-hash: c9cc8cce247e49bae79f15173ce97354
 msgid "save"
 msgstr "保存"
+
+# en-hash: 06a943c59f33a34bb5924aaf72cd2995
+msgid "search"
+msgstr "搜索"
 
 # en-hash: 13348442cc6a27032d2b4aa28b75a5d3
 msgid "search_button"
@@ -977,6 +1477,10 @@ msgstr "搜索术语"
 msgid "series_ask_later_msg"
 msgstr "系列剧情回顾已推迟。我们会在你下次打开/继续阅读此书时再次询问。"
 
+# en-hash: ca2f917dc09a99bc7b63ada86cabdfa4
+msgid "series_cache_cleared"
+msgstr "已清除“%s”的系列缓存。"
+
 # en-hash: c69ce70b393414a1cdee677a96a195e4
 msgid "series_context_enabled_toggle"
 msgstr "启用 Series Context"
@@ -997,6 +1501,10 @@ msgstr "检测到系列书籍"
 msgid "series_disabled_msg"
 msgstr "已为本书禁用自动提示。你可以从 X-Ray 菜单手动获取剧情回顾。"
 
+# en-hash: 3b7f48d3ca71c86651435ebde85b76cf
+msgid "series_link_no_chooser"
+msgstr "此设备不支持文件选择器。"
+
 # en-hash: 45038789e6aae12b35398440e65bf810
 msgid "series_no_prior_detected"
 msgstr "未检测到该系列的前序书籍。"
@@ -1009,9 +1517,29 @@ msgstr "── 前作回顾 ──"
 msgid "series_prior_label"
 msgstr "[前序]"
 
+# en-hash: 4307bc48de0a1f321210a63396bea390
+msgid "single_key_cleared"
+msgstr "%s API 密钥已清除。"
+
 # en-hash: 72ef2b9b6965d078e3c7f95487a82d1c
 msgid "skip"
-msgstr "Skip"
+msgstr "跳过"
+
+# en-hash: 4b4ec0f3a3872375ea37068549e8584f
+msgid "sort_alphabetical"
+msgstr "按字母顺序 (A–Z)"
+
+# en-hash: 1a82af45993146d81d8a45f98ad29745
+msgid "sort_appearance"
+msgstr "按出现顺序"
+
+# en-hash: 059a1aa256b770eca2d69c096f759ad0
+msgid "sort_by"
+msgstr "排序方式"
+
+# en-hash: ff14265adbb6186636bff92477cb34aa
+msgid "sort_frequency"
+msgstr "提及频率 (默认)"
 
 # en-hash: 55da95c9d6ab32f4873d13cdba88943e
 msgid "spoiler_free_about"
@@ -1033,13 +1561,25 @@ msgstr "选择 X-Ray 数据的剧透偏好："
 msgid "spoiler_preference_title"
 msgstr "剧透偏好"
 
+# en-hash: a6122a65eaa676f700ae68d393054a37
+msgid "start"
+msgstr "开始"
+
 # en-hash: 11a755d598c0c417f9a36758c3da7481
 msgid "stop"
-msgstr "Stop"
+msgstr "停止"
+
+# en-hash: cb70e7496d2ead7064f09a1e145d1822
+msgid "stop_pregeneration"
+msgstr "停止预生成"
 
 # en-hash: d725036d492c380f06f4eb32f5704bc9
 msgid "term_not_found"
 msgstr "未找到匹配“%s”的术语"
+
+# en-hash: 1ecbe04157c9f7433d24d17cf5e70564
+msgid "testing_api_keys"
+msgstr "正在测试 API 密钥连接..."
 
 # en-hash: 5d5b473a14bed6f67fdbe6c745b045a7
 msgid "this_chapter"
@@ -1051,15 +1591,15 @@ msgstr "当前页"
 
 # en-hash: f61824b403008733ff955da48052ee04
 msgid "unit_action_configure"
-msgstr "Configure Settings..."
+msgstr "配置设置..."
 
 # en-hash: 6ee50812725a7a053ed2c5742c6ebfef
 msgid "unit_action_disable"
-msgstr "Disable Feature"
+msgstr "停用功能"
 
 # en-hash: 074331092c85358cfa576b7c8424a94e
 msgid "unit_action_keep"
-msgstr "Keep Enabled (Default)"
+msgstr "保持启用 (默认)"
 
 # en-hash: fd380cdfeb02e89fd87e81a03440d1a4
 msgid "unit_auto_scan_about"
@@ -1285,6 +1825,10 @@ msgstr "波浪线"
 msgid "updater_available_header"
 msgstr "X-Ray %s 已发布！\n您当前的版本是 %s。"
 
+# en-hash: 0557fa923dcee4d0f86b1409f5c2167f
+msgid "updater_btn_back"
+msgstr "返回"
+
 # en-hash: ea4788705e6873b424c65e91c2846b19
 msgid "updater_btn_cancel"
 msgstr "取消"
@@ -1304,6 +1848,10 @@ msgstr "在浏览器中打开"
 # en-hash: 51cfbcff36da74a9fc47f3a5140f99f2
 msgid "updater_btn_restart"
 msgstr "重启"
+
+# en-hash: f90c6e6f2d986a10f351292ffa2968ab
+msgid "updater_btn_view_notes"
+msgstr "查看完整更新说明"
 
 # en-hash: 092dc0fe2a1709895d0ffb03306ab644
 msgid "updater_cancelled_check"
@@ -1349,6 +1897,10 @@ msgstr "检查更新时出错：%s"
 msgid "updater_no_asset"
 msgstr "未找到自动更新文件。\n\n是否在 GitHub 上打开发布页面？"
 
+# en-hash: 83cae54ea5a5d1ac7469aef85cccbd23
+msgid "updater_release_notes_title"
+msgstr "X-Ray %s 更新说明"
+
 # en-hash: fa243c194c72bb2d6c10dfad7c375cf3
 msgid "updater_success_restart"
 msgstr "X-Ray %s 已成功安装。\n\n是否重启 KOReader 以应用更新？"
@@ -1368,6 +1920,118 @@ msgstr "正在更新 X-Ray 数据..."
 # en-hash: 0d1b08c34858921bc7c662b228acb7ba
 msgid "val"
 msgstr "???"
+
+# en-hash: 1739e3ae6d734407aef8af879665b8ee
+msgid "validate_keys_title"
+msgstr "API 密钥状态与验证"
+
+# en-hash: df59c9aeac50ab85bc1945555592cf8a
+msgid "web_setup_local_unsupported"
+msgstr "由于操作系统防火墙限制，Kindle 设备不支持本地 Wi-Fi 服务器。请使用 Cloud Relay（云端中继）。"
+
+# en-hash: 94eeb39559330226a1d0c942718547ea
+msgid "web_setup_msg"
+msgstr "1. 将手机/电脑连接到同一 Wi-Fi 网络。\n2. 扫描此二维码或访问：\n\n%s\n\n3. 粘贴 API 密钥并点击保存。"
+
+# en-hash: d845f459e17a314cfc7949ba6a1659cb
+msgid "web_setup_no_wifi"
+msgstr "Wi-Fi 未连接。请连接 Wi-Fi 后使用网页配置。"
+
+# en-hash: 81daae83c93d7822f5bfc4779f5a7c2c
+msgid "web_setup_success"
+msgstr "已成功接收并保存 %s 的 API 密钥！"
+
+# en-hash: 400a15f44cdb7cf1b903d40d661c98c4
+msgid "web_setup_title"
+msgstr "通过手机 / 电脑连接"
+
+# en-hash: 4111bd6fb88b1690bc80082903801ab8
+msgid "welcome_action_ask_later"
+msgstr "稍后询问"
+
+# en-hash: a0bfb8e59e6c13fc8d990781f77694fe
+msgid "welcome_action_continue"
+msgstr "继续"
+
+# en-hash: 10577dd8e9aef1c7097268c665a5f46e
+msgid "welcome_action_dont_ask"
+msgstr "不再提示"
+
+# en-hash: b9709e1b50c06ed39df03fa0b90d40ab
+msgid "welcome_btn_import_now"
+msgstr "立即导入"
+
+# en-hash: bcaef36c11aa1e80a9357b990991575e
+msgid "welcome_desc"
+msgstr "要开始使用，请选择连接 API 密钥的方式："
+
+# en-hash: b6b5dc2a0846b328e444266fa87d26ec
+msgid "welcome_file_guide_desc"
+msgstr "如何通过文本文件配置 API 密钥：\n\n1. 在您的设备或电脑上创建一个名为 'xray_key.txt' 的文件。\n2. 将其放入 KOReader 文件夹中（例如 koreader/ 或 koreader/settings/）。\n3. 在单行中添加您的密钥：\n   • Gemini: gemini = 您的密钥 (或直接粘贴原始密钥)\n   • OpenAI: openai = sk-...\n   • DeepSeek / Claude: deepseek = ..., claude = ...\n4. 点击下方的“立即导入”以加载密钥。\n\n手动配置：您也可以直接编辑 koreader/plugins/xray.koplugin/xray_config.lua。"
+
+# en-hash: 6db5d8a713e37567f7785261dc00ae74
+msgid "welcome_file_guide_scan"
+msgstr "扫描二维码查看 API 密钥设置 Wiki 指南"
+
+# en-hash: c832496ce43a8a4c1465b7089b7ba5b6
+msgid "welcome_file_guide_title"
+msgstr "配置文件与文本文件设置..."
+
+# en-hash: 7e19e3d6ef015d76a93fc39fa78555a2
+msgid "welcome_headline"
+msgstr "设置 AI 服务商"
+
+# en-hash: f307ec8cddbe39ac8784564076e583ae
+msgid "welcome_no_file_found"
+msgstr "在 KOReader 目录下未找到 xray_key.txt 文件。"
+
+# en-hash: 7464eef1919692978bb13f0aab065f20
+msgid "welcome_opt_all_desc"
+msgstr "配置自定义接口、OpenAI、DeepSeek、Claude 或 OpenRouter。"
+
+# en-hash: 4c25c9a50a911c95509525f745eb9a6a
+msgid "welcome_opt_all_title"
+msgstr "打开完整服务商设置"
+
+# en-hash: 39f6b18d9eef21577906958535c0e9ed
+msgid "welcome_opt_ereader_desc"
+msgstr "使用屏幕软键盘直接输入或粘贴您的 API 密钥。"
+
+# en-hash: 3fa00ffac23d281a564a8d36a33c5c33
+msgid "welcome_opt_ereader_title"
+msgstr "在电子阅读器上直接输入"
+
+# en-hash: 12273c89c62d45e28d60480dc913c65a
+msgid "welcome_opt_file_desc"
+msgstr "从 xray_key.txt 自动导入密钥，或查看 Wiki 详细配置指南。"
+
+# en-hash: 5e2364ee83d001f6721276c20925e78e
+msgid "welcome_opt_file_title"
+msgstr "通过文本文件 (xray_key.txt) 或配置文件导入"
+
+# en-hash: 0b8604ae3471a584cb27ba990fb656d9
+msgid "welcome_opt_phone_desc"
+msgstr "扫描二维码即可通过云端中继或局域网免打字快速填入密钥。"
+
+# en-hash: f5d12f602967b00beea3f12412fcb3a2
+msgid "welcome_opt_phone_title"
+msgstr "通过手机 / 电脑快速设置 (推荐)"
+
+# en-hash: 97d815bfab1c9a82c9e305a76b4b559f
+msgid "welcome_opt_skip_desc"
+msgstr "无需 AI，使用本地字数统计、阅读指标及已缓存的系列信息。"
+
+# en-hash: 93c52d3e72f67abf20b2ec1c235f5dc5
+msgid "welcome_opt_skip_title"
+msgstr "暂时跳过 (仅使用离线功能)"
+
+# en-hash: 741987eccc2e46095fdd70cf9377e31e
+msgid "welcome_select_provider"
+msgstr "选择 AI 提供商"
+
+# en-hash: b88c7d8b4f064676524e945ceb6fc35c
+msgid "welcome_tag"
+msgstr "欢迎使用 X-RAY"
 
 # en-hash: b9f5c797ebbf55adccdd8539a65a0241
 msgid "xray_disabled_label"

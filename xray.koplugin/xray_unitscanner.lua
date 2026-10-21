@@ -37,8 +37,25 @@ local RANGE_SEPS = {
     "\227\128\156", -- Wave dash U+301C (〜)
 }
 
+-- Word connectors for ranges ("5 to 10", "п'ять чи шість")
+local RANGE_WORD_CONNECTORS = { "to", "or", "до", "або", "чи", "или" }
+-- Letters (including UTF-8 bytes for Cyrillic), digits and apostrophes
+local WORD_CHARS = "[%a\128-\255%d']"
+
+-- Strip edge quotes, dashes and symbols like ° (ASCII quotes, UTF-8 lead bytes C2 and E2)
+local function strip_edge_symbols(w)
+    local prev
+    repeat
+        prev = w
+        w = w:gsub("^['\"]+", ""):gsub("['\"]+$", "")
+        w = w:gsub("^[\194\226][\128-\191]+", ""):gsub("[\194\226][\128-\191]+$", "")
+    until w == prev
+    return w
+end
+
 local function escape_pattern(alias)
-    local esc = alias:gsub("([%-%+%.%?%*%^%$%(%)%[%]%%%\\])", "%%%1")
+    -- Escape for the regex engine, not Lua patterns
+    local esc = alias:gsub("([%.%+%?%*%^%$%(%)%[%]{}|\\])", "\\%1")
     -- Replace spaces with \s+ to match any whitespace
     esc = esc:gsub("%s+", "\\s+")
     return esc
@@ -60,9 +77,29 @@ local function _getCurrentPage(plugin)
 end
 
 -- Clear underlines overlay
+function M:clearTileCaches()
+    if _wavy_tile_cache then
+        for _, tile in pairs(_wavy_tile_cache) do
+            if tile and type(tile) == "table" and type(tile.free) == "function" then
+                pcall(function() tile:free() end)
+            end
+        end
+        _wavy_tile_cache = {}
+    end
+    if _circle_tile_cache then
+        for _, tile in pairs(_circle_tile_cache) do
+            if tile and type(tile) == "table" and type(tile.free) == "function" then
+                pcall(function() tile:free() end)
+            end
+        end
+        _circle_tile_cache = {}
+    end
+end
+
 function M:clearUnitUnderlines()
     self.unit_conversion_boxes = nil
     self.unit_xp_matches = nil
+    self:clearTileCaches()
     if self.ui and self.ui.view and self.ui.view.dialog then
         UIManager:setDirty(self.ui.view.dialog, "ui")
     end
@@ -84,6 +121,7 @@ function M:mountUnderlineOverlay()
     local orig = view.paintTo
     view.paintTo = function(view_self, bb, x, y)
         orig(view_self, bb, x, y) -- draw reader page first
+        if plugin.destroyed or not plugin.ui or not plugin.ui.document then return end
         local ok, err = pcall(function() plugin:_drawUnitUnderlines(bb) end)
         if not ok then
             log("draw error: " .. tostring(err))
@@ -112,6 +150,11 @@ local function _getCacheSig(self)
 end
 
 function M:_resolveHighlightBoxes()
+    if self.destroyed or not self.ui or not self.ui.document then
+        self.unit_conversion_boxes = {}
+        return
+    end
+
     local sig = _getCacheSig(self)
     if self._box_cache_sig == sig and self.unit_conversion_boxes then
         return
@@ -123,6 +166,7 @@ function M:_resolveHighlightBoxes()
         self.unit_conversion_boxes = {}
         return
     end
+
     
     local resolved = {}
     for _, match in ipairs(self.unit_xp_matches) do
@@ -147,6 +191,22 @@ end
 
 local _wavy_svg_template
 local _wavy_tile_cache = {}
+local _circle_tile_cache = {}
+local _sidecar_dir_created = false
+
+local function _ensure_sidecar_dir(dir)
+    if _sidecar_dir_created then return end
+    local ok_lfs, lfs = pcall(require, "libs/libkoreader-lfs")
+    if not ok_lfs or type(lfs) ~= "table" then
+        ok_lfs, lfs = pcall(require, "lfs")
+    end
+    if ok_lfs and lfs and lfs.mkdir then
+        pcall(function() lfs.mkdir(dir) end)
+    else
+        pcall(function() os.execute("mkdir -p " .. dir) end)
+    end
+    _sidecar_dir_created = true
+end
 
 local function _load_wavy_template(plugin_path)
     if _wavy_svg_template then return _wavy_svg_template end
@@ -175,7 +235,7 @@ local function _wavy_tile(plugin_path, raw_width, grey)
 
     local DataStorage = require("datastorage")
     local sidecar_dir = DataStorage:getDataDir() .. "/xray"
-    os.execute("mkdir -p " .. sidecar_dir)
+    _ensure_sidecar_dir(sidecar_dir)
     local svg_path = sidecar_dir .. "/wavy_" .. key .. ".svg"
     local fh = io.open(svg_path, "w")
     if fh then fh:write(svg); fh:close() end
@@ -196,8 +256,6 @@ local function _wavy_tile(plugin_path, raw_width, grey)
     return tile
 end
 
-local _circle_tile_cache = {}
-
 local function _circle_tile(diameter, grey)
     local key = diameter .. "_" .. grey
     local cached = _circle_tile_cache[key]
@@ -210,7 +268,7 @@ local function _circle_tile(diameter, grey)
 
     local DataStorage = require("datastorage")
     local sidecar_dir = DataStorage:getDataDir() .. "/xray"
-    os.execute("mkdir -p " .. sidecar_dir)
+    _ensure_sidecar_dir(sidecar_dir)
     local svg_path = sidecar_dir .. "/circle_" .. key .. ".svg"
     local fh = io.open(svg_path, "w")
     if fh then
@@ -392,6 +450,7 @@ local function _checkSettingsChanged(self)
 end
 
 function M:_drawUnitUnderlines(bb)
+    if self.destroyed or not self.ui or not self.ui.document then return end
     local scan_needed, redraw_needed = _checkSettingsChanged(self)
     if scan_needed then
         log("Scanner settings changed, refreshing unit scan")
@@ -420,7 +479,7 @@ function M:_drawUnitUnderlines(bb)
         else
             if not self.unit_xp_matches then
                 local cache_loaded = self:loadUnitCache()
-                if not cache_loaded then
+                if not cache_loaded and settings.unit_auto_scan_enabled ~= false then
                     self:scanBookForUnits()
                 end
             end
@@ -512,6 +571,18 @@ function M:_getUnitCachePath(resolved_dir)
     return sidecar .. "/xray_unit_cache_" .. resolved_dir .. ".cache"
 end
 
+local function _getEffectiveLang(self)
+    local doc = self.ui and self.ui.document
+    if doc and doc.getProps then
+        local ok, props = pcall(doc.getProps, doc)
+        if ok and type(props) == "table" and props.language and props.language ~= "" then
+            return tostring(props.language):lower():gsub("_", "-"):match("^[a-z]+") or "en"
+        end
+    end
+    local ui_lang = self.loc and self.loc:getLanguage() or "en"
+    return tostring(ui_lang):lower():gsub("_", "-"):match("^[a-z]+") or "en"
+end
+
 local function _getSettingsSignature(self, settings)
     local cat_l = settings.unit_cat_length ~= false
     local cat_w = settings.unit_cat_weight ~= false
@@ -519,10 +590,23 @@ local function _getSettingsSignature(self, settings)
     local cat_v = settings.unit_cat_volume ~= false
     local cat_s = settings.unit_cat_speed ~= false
     local cat_a = settings.unit_cat_area ~= false
-    return table.concat({
-        "v30",
+    local enabled_cats = {
+        length = cat_l, weight = cat_w, temp = cat_t,
+        volume = cat_v, speed = cat_s, area = cat_a,
+    }
+    local scan_written = settings.unit_scan_written_numbers ~= false
+    local dir = _getResolvedDirection(self)
+    local lang = _getEffectiveLang(self)
+    local rule_fp = xray_units.getRuleFingerprint and xray_units.getRuleFingerprint(dir, enabled_cats, lang, scan_written) or "u1"
+    local cat_sig = table.concat({
         tostring(cat_l), tostring(cat_w), tostring(cat_t),
         tostring(cat_v), tostring(cat_s), tostring(cat_a),
+    }, "|")
+    return table.concat({
+        "u1:" .. rule_fp,
+        cat_sig,
+        (scan_written and "w1" or "w0"),
+        lang,
     }, "|")
 end
 
@@ -543,7 +627,36 @@ function M:loadUnitCache(resolved_dir)
     
     local settings = self.ai_helper and self.ai_helper.settings or {}
     local current_sig = _getSettingsSignature(self, settings)
-    if signature ~= current_sig then
+    local sig_matches = (signature == current_sig)
+
+    -- Backwards-compatibility for legacy signatures (v30, v31, v32):
+    if not sig_matches and signature:match("^v%d+|") then
+        local leg_ver, leg_cats = signature:match("^(v%d+)|(.+)$")
+        local cur_cats = table.concat({
+            tostring(settings.unit_cat_length ~= false),
+            tostring(settings.unit_cat_weight ~= false),
+            tostring(settings.unit_cat_temp ~= false),
+            tostring(settings.unit_cat_volume ~= false),
+            tostring(settings.unit_cat_speed ~= false),
+            tostring(settings.unit_cat_area ~= false),
+        }, "|")
+        if leg_cats == cur_cats then
+            local effective_lang = _getEffectiveLang(self)
+            local lang_affected = false
+            if leg_ver == "v30" and (effective_lang == "uk" or effective_lang == "pl" or effective_lang == "cs" or effective_lang == "sk" or effective_lang == "hu") then
+                lang_affected = true
+            elseif leg_ver == "v31" and (effective_lang == "pl" or effective_lang == "cs" or effective_lang == "sk" or effective_lang == "hu") then
+                lang_affected = true
+            end
+
+            if not lang_affected then
+                sig_matches = true
+                log("loadUnitCache: Accepting legacy " .. tostring(leg_ver) .. " cache for unaffected language: " .. tostring(effective_lang))
+            end
+        end
+    end
+
+    if not sig_matches then
         log("loadUnitCache: Cache settings signature mismatch. File: [" .. tostring(signature) .. "], Current settings: [" .. tostring(current_sig) .. "]. Ignoring.")
         f:close()
         return false
@@ -649,13 +762,6 @@ function M:scanBookForUnits(force)
         end
     end
 
-    -- Proactively cancel any running background AI processes to prioritize the unit scan
-    if self.ai_helper and self.ai_helper.cancelAsyncChild and self.ai_helper._async_child_pid then
-        log("scanBookForUnits: active background AI process detected, cancelling it to reclaim memory")
-        self.ai_helper:cancelAsyncChild()
-        self.bg_fetch_active = false
-    end
-
     log("scanBookForUnits starting. Force=" .. tostring(force))
     local resolved_dir = _getResolvedDirection(self)
     local cache_loaded = self:loadUnitCache(resolved_dir)
@@ -663,6 +769,29 @@ function M:scanBookForUnits(force)
     if not force and cache_loaded then
         log("scanBookForUnits: returning early due to cached hits")
         return
+    end
+
+    if not force and settings.unit_auto_scan_enabled == false then
+        log("scanBookForUnits: skipped scan because unit_auto_scan_enabled is false.")
+        return
+    end
+
+    if not force then
+        local ok_dev, Device = pcall(require, "device")
+        local is_k = ok_dev and Device and Device.isKindle and Device:isKindle()
+        local threshold = is_k and (65 * 1024) or (35 * 1024)
+        local is_low, avail_kb = xray_utils:isLowMemory(threshold)
+        if is_low then
+            log(string.format("scanBookForUnits: skipped auto scan because available memory is critically low (%d KB < %d KB)", avail_kb or 0, threshold))
+            return
+        end
+    end
+
+    -- Proactively cancel any running background AI processes to prioritize the unit scan
+    if self.ai_helper and self.ai_helper.cancelAsyncChild and self.ai_helper._async_child_pid then
+        log("scanBookForUnits: active background AI process detected, cancelling it to reclaim memory")
+        self.ai_helper:cancelAsyncChild()
+        self.bg_fetch_active = false
     end
 
     if self._unit_scan_in_progress then return end
@@ -721,16 +850,20 @@ function M:scanBookForUnits(force)
         end
     end
 
+    self.active_unit_scan_dialog = progress_msg
     progress_msg:show()
     UIManager:forceRePaint()
 
     UIManager:scheduleIn(0.1, function()
-        if self.destroyed then
+        if self.destroyed or not self.ui or not self.ui.document then
             self._unit_scan_in_progress = false
+            self.active_unit_scan_dialog = nil
+            pcall(function() progress_msg:close() end)
             return
         end
 
         local ok_scan, err_scan = pcall(function()
+            if self.destroyed or not self.ui or not self.ui.document then return end
             log("scanBookForUnits: starting whole book scan")
             
             local direction = settings.unit_conversion_direction or "auto"
@@ -761,7 +894,7 @@ function M:scanBookForUnits(force)
             -- Sort all aliases descending by length to prevent prefix shadowing
             local sorted_aliases = {}
             for _, alias in ipairs(aliases) do
-                table.insert(sorted_aliases, alias:lower())
+                table.insert(sorted_aliases, xray_units.utf8Lower(alias))
             end
             table.sort(sorted_aliases, function(a, b)
                 return #a > #b
@@ -789,16 +922,49 @@ function M:scanBookForUnits(force)
             local digit_units = "(" .. table.concat(digit_parts, "|") .. ")"
             local pat_digit = "(([0-9]+[0-9\\.,]*|\\.[0-9]+)\\s*" .. digit_units .. ")"
 
-            -- Build pat_word only if unit_scan_written_numbers is enabled (defaulting to enabled on high power, disabled on low power devices)
-            local pat_word = nil
+            -- Build word patterns only if unit_scan_written_numbers is enabled (defaulting to enabled on high power, disabled on low power devices)
+            local MAX_REGEX_LEN = 4000
+            local word_chunks = {}
+            local split_on_error = false
             local scan_written = settings.unit_scan_written_numbers
             if scan_written == nil then
                 scan_written = not xray_utils.isLowPowerForScan()
             end
+
+            local function build_word_pattern(items)
+                local boundary_both = {}
+                local boundary_none = {}
+                for _, item in ipairs(items) do
+                    table.insert(item.bounded and boundary_both or boundary_none, item.esc)
+                end
+                local word_parts = {}
+                if #boundary_both > 0 then
+                    table.insert(word_parts, "\\b(" .. table.concat(boundary_both, "|") .. ")\\b")
+                end
+                if #boundary_none > 0 then
+                    table.insert(word_parts, "(" .. table.concat(boundary_none, "|") .. ")")
+                end
+                return "(" .. table.concat(word_parts, "|") .. ")"
+            end
+
             if scan_written then
+                -- With a Cyrillic UI, look for written numbers before Cyrillic aliases only
+                local base_lang = tostring(lang):lower():match("^%a+") or ""
+                local cyrillic_ui = base_lang == "ru" or base_lang == "uk" or base_lang == "sr" or base_lang == "bg" or base_lang == "be"
+
                 local function is_abbreviation(alias)
                     local clean = alias:gsub("%s+", "")
-                    if clean:match("%d") or clean:find("[°º/%./]") then
+                    if clean:match("%d") or clean:find("[/%.]") then
+                        return true
+                    end
+                    for _, sym in ipairs({ "°", "º", "²", "³" }) do
+                        if clean:find(sym, 1, true) then
+                            return true
+                        end
+                    end
+                    -- The old byte class also drops names with some UTF-8 letters (Cyrillic а, к);
+                    -- other UIs keep it so their patterns stay under the limit
+                    if not cyrillic_ui and clean:find("[°º]") then
                         return true
                     end
                     if #clean < 4 and clean ~= "cup" then
@@ -807,44 +973,45 @@ function M:scanBookForUnits(force)
                     return false
                 end
 
-                local boundary_both = {}
-                local boundary_none = {}
+                local word_items = {}
                 for _, alias in ipairs(sorted_aliases) do
-                    if not is_abbreviation(alias) then
-                        local esc = escape_pattern(alias)
-                        local start_alnum = alias:match("^[%w]")
-                        local end_alnum = alias:match("[%w]$")
-                        if start_alnum and end_alnum then
-                            table.insert(boundary_both, esc)
-                        else
-                            table.insert(boundary_none, esc)
-                        end
+                    if not is_abbreviation(alias) and (not cyrillic_ui or alias:find("[\208\209\210]")) then
+                        table.insert(word_items, {
+                            esc = escape_pattern(alias),
+                            bounded = alias:match("^[%w]") ~= nil and alias:match("[%w]$") ~= nil,
+                        })
                     end
                 end
-                
-                local word_parts = {}
-                if #boundary_both > 0 then
-                    table.insert(word_parts, "\\b(" .. table.concat(boundary_both, "|") .. ")\\b")
-                end
-                if #boundary_none > 0 then
-                    table.insert(word_parts, "(" .. table.concat(boundary_none, "|") .. ")")
-                end
-                if #word_parts > 0 then
-                    pat_word = "(" .. table.concat(word_parts, "|") .. ")"
-                end
-            end
-            
-            log("scanBookForUnits: pat_digit=[" .. tostring(pat_digit) .. "]")
-            if pat_word then
-                log("scanBookForUnits: pat_word=[" .. tostring(pat_word) .. "]")
-                local MAX_REGEX_LEN = 4000
-                if #pat_word > MAX_REGEX_LEN then
-                    log("scanBookForUnits: word pattern too large (" .. #pat_word .. " chars), skipping word pass safety check")
-                    pat_word = nil
+
+                if cyrillic_ui then
+                    -- Cyrillic aliases don't fit in one pattern, so search them in chunks
+                    split_on_error = true
+                    local cur, len = {}, 0
+                    for _, item in ipairs(word_items) do
+                        if len > 0 and len + #item.esc + 1 > MAX_REGEX_LEN - 100 then
+                            table.insert(word_chunks, cur)
+                            cur, len = {}, 0
+                        end
+                        table.insert(cur, item)
+                        len = len + #item.esc + 1
+                    end
+                    if #cur > 0 then
+                        table.insert(word_chunks, cur)
+                    end
+                elseif #word_items > 0 then
+                    local pat_word = build_word_pattern(word_items)
+                    if #pat_word > MAX_REGEX_LEN then
+                        log("scanBookForUnits: word pattern too large (" .. #pat_word .. " chars), skipping word pass safety check")
+                    else
+                        table.insert(word_chunks, word_items)
+                    end
                 end
             end
 
+            log("scanBookForUnits: pat_digit=[" .. tostring(pat_digit) .. "]")
+
             log("scanBookForUnits: checkpoint A — pre findAllText digit")
+            collectgarbage("collect")
             progress_msg:reportProgress(15)
             local doc = self.ui.document
             local t0 = os.clock()
@@ -856,18 +1023,6 @@ function M:scanBookForUnits(force)
             log(string.format("scanBookForUnits: checkpoint B — post findAllText digit (took %.2fs), %d hits", t1 - t0, ok1 and hits1 and #hits1 or 0))
             progress_msg:reportProgress(55)
 
-            local ok2, hits2
-            local t2 = t1
-            if pat_word then
-                log("scanBookForUnits: checkpoint C — pre findAllText word")
-                ok2, hits2 = pcall(function()
-                    return doc:findAllText(pat_word, true, 5, 5000, true)
-                end)
-                t2 = os.clock()
-                log(string.format("scanBookForUnits: checkpoint D — post findAllText word (took %.2fs), %s hits", t2 - t1, tostring(ok2 and hits2 and #hits2 or 0)))
-            end
-            progress_msg:reportProgress(85)
-
             if not ok1 then
                 log("scanBookForUnits: digit findAllText pcall failed: " .. tostring(hits1))
                 hits1 = {}
@@ -875,22 +1030,63 @@ function M:scanBookForUnits(force)
                 hits1 = {}
             end
 
-            if pat_word and (not ok2 or not hits2) then
-                if not ok2 then
-                    log("scanBookForUnits: word findAllText pcall failed (non-fatal): " .. tostring(hits2))
-                end
-                hits2 = {}
-            elseif not hits2 then
-                hits2 = {}
+            local function regex_error()
+                if not doc.getAndClearRegexSearchError then return 0 end
+                local ok, code = pcall(doc.getAndClearRegexSearchError, doc)
+                return ok and tonumber(code) or 0
             end
+
+            local hits2 = {}
+            -- In chunks, split a chunk in half and search again if the regex engine reports an error
+            local function run_word_chunk(items, depth)
+                local pat_word = build_word_pattern(items)
+                log("scanBookForUnits: pat_word=[" .. pat_word .. "]")
+                regex_error()
+                local tp = os.clock()
+                local ok, res = pcall(function()
+                    return doc:findAllText(pat_word, true, 5, 5000, true)
+                end)
+                local err = regex_error()
+                log(string.format("scanBookForUnits: word chunk (%d aliases, %d chars, depth %d) took %.2fs, %d hits, regex_error=%d",
+                    #items, #pat_word, depth, os.clock() - tp, ok and type(res) == "table" and #res or 0, err))
+                if not ok then
+                    log("scanBookForUnits: word findAllText pcall failed (non-fatal): " .. tostring(res))
+                end
+                if split_on_error and (err ~= 0 or not ok) and #items > 1 then
+                    local mid = math.floor(#items / 2)
+                    local left, right = {}, {}
+                    for i, item in ipairs(items) do
+                        table.insert(i <= mid and left or right, item)
+                    end
+                    run_word_chunk(left, depth + 1)
+                    run_word_chunk(right, depth + 1)
+                    return
+                end
+                if ok and type(res) == "table" then
+                    for _, h in ipairs(res) do
+                        table.insert(hits2, h)
+                    end
+                end
+            end
+
+            log("scanBookForUnits: checkpoint C — pre findAllText word, " .. #word_chunks .. " chunk(s)")
+            for idx, items in ipairs(word_chunks) do
+                run_word_chunk(items, 0)
+                progress_msg:reportProgress(55 + math.floor(30 * idx / #word_chunks))
+            end
+            local t2 = os.clock()
+            log(string.format("scanBookForUnits: checkpoint D — post findAllText word (took %.2fs), %d hits", t2 - t1, #hits2))
+            progress_msg:reportProgress(85)
 
             local hits = {}
             for _, h in ipairs(hits1) do
                 table.insert(hits, h)
             end
+            hits1 = nil
             for _, h in ipairs(hits2) do
                 table.insert(hits, h)
             end
+            hits2 = nil
 
             -- Deduplicate overlapping hits by end xpointer (keeps the longest match)
             local unique_hits = {}
@@ -901,12 +1097,23 @@ function M:scanBookForUnits(force)
                     unique_hits[end_xp] = hit
                 end
             end
+            hits = nil
+
+            -- Chunks can match the same text with a shorter alias; keep the longest match per start
+            local by_start = {}
+            for _, hit in pairs(unique_hits) do
+                if not by_start[hit.start] or #hit.matched_text > #by_start[hit.start].matched_text then
+                    by_start[hit.start] = hit
+                end
+            end
 
             local deduped_hits = {}
-            for _, hit in pairs(unique_hits) do
+            for _, hit in pairs(by_start) do
                 table.insert(deduped_hits, hit)
             end
+            unique_hits = nil
             hits = deduped_hits
+            collectgarbage("step", 200)
 
             local t_start_lua = os.clock()
             log(string.format("scanBookForUnits: checkpoint E — dedup took %.2fs, %d hits", t_start_lua - t2, #hits))
@@ -917,7 +1124,7 @@ function M:scanBookForUnits(force)
             -- Sort descending by length to prevent shadowing issues (e.g. "m" matching before "mm")
             local sorted_aliases = {}
             for _, alias in ipairs(aliases) do
-                table.insert(sorted_aliases, alias:lower())
+                table.insert(sorted_aliases, xray_units.utf8Lower(alias))
             end
             table.sort(sorted_aliases, function(a, b)
                 return #a > #b
@@ -931,6 +1138,25 @@ function M:scanBookForUnits(force)
             end
 
 
+            -- True if a letter follows end_xp in the same text node (next_text starts at the next word)
+            local function continues_word(end_xp)
+                local ok, next_xp = pcall(doc.getNextVisibleChar, doc, end_xp)
+                if not ok or not next_xp or next_xp:gsub("%.%d+$", "") ~= end_xp:gsub("%.%d+$", "") then
+                    return false
+                end
+                local ok_t, text = pcall(doc.getTextFromXPointers, doc, end_xp, next_xp)
+                return ok_t and type(text) == "string" and text:find("^[%a\208-\211]") ~= nil
+            end
+
+            -- True if a letter precedes start_xp in the same text node
+            local function starts_mid_word(start_xp)
+                local n = tonumber(start_xp:match("%.(%d+)$"))
+                if not n or n == 0 then return false end
+                local prev_xp = start_xp:gsub("%.%d+$", "." .. (n - 1))
+                local ok, text = pcall(doc.getTextFromXPointers, doc, prev_xp, start_xp)
+                return ok and type(text) == "string" and (text:find("%a$") or text:find("[\208-\211][\128-\191]$")) ~= nil
+            end
+
             for _, hit in ipairs(hits) do
                 local is_range = false
                 local val, num_str
@@ -938,7 +1164,7 @@ function M:scanBookForUnits(force)
                 local is_vague = false
                 
                 local matched_text = (hit.matched_text or "")
-                local lower_matched = matched_text:lower():gsub("\194\160", " "):gsub("%s+", " ")
+                local lower_matched = xray_units.utf8Lower(matched_text):gsub("\194\160", " "):gsub("\226\128\175", " "):gsub("%s+", " ")
                 
                 -- Extract unit alias using suffix_map lookup by iterating suffixes
                 local matched_alias = nil
@@ -953,8 +1179,14 @@ function M:scanBookForUnits(force)
 
                 -- Extract prefix part
                 local num_part = matched_text:sub(1, #matched_text - #matched_alias)
+
+                -- Cyrillic aliases have no \b, so skip a match inside a longer word ("акробати", "мільярди")
+                local inside_word = (matched_alias:find("[\208-\211][\128-\191]$") and continues_word(hit["end"]))
+                    or (num_part == "" and matched_alias:find("^[\208-\211]") and starts_mid_word(hit.start))
+
                 local p = (hit.prev_text or "") .. num_part
-                p = p:gsub("%s+$", "")
+                -- No-break spaces separate words too
+                p = p:gsub("\194\160", " "):gsub("\226\128\175", " "):gsub("%s+$", "")
                 for _, sep in ipairs(RANGE_SEPS) do
                     p = p:gsub(sep, "-")
                 end
@@ -970,43 +1202,66 @@ function M:scanBookForUnits(force)
                 else
                     -- 2. Try prefix_word or prev_text tail
                     -- Try digit range
+                    local lower_p = xray_units.utf8Lower(p)
                     local r1, r2 = p:match("([0-9%.%,]+)%s*[%-–toor]+%s*([0-9%.%,]+)$")
                     if not r1 then
-                        r1, r2 = p:match("([0-9%.%,]+)%s*,%s+([0-9%.%,]+)$")
+                        for _, conn in ipairs(RANGE_WORD_CONNECTORS) do
+                            r1, r2 = lower_p:match("([0-9%.%,]+)%s+" .. conn .. "%s+([0-9%.%,]+)$")
+                            if r1 then break end
+                        end
                     end
                     if r1 and r2 then
                         val1 = xray_units.parseNumberText(r1)
                         val2 = xray_units.parseNumberText(r2)
                         if val1 and val2 then
-
                             is_range = true
-                            num_str = p:match("([0-9%.%,]+%s*[%-–toor,]+%s*[0-9%.%,]+)$") or (r1 .. "-" .. r2)
+                            num_str = r1 .. "-" .. r2
                         end
                     else
                         -- Try written word range
-                        local w1, w2 = p:match("([%a%d%-]+)%s*[,]?%s*(?:to|or|%-|and)%s*([%a%d%-]+)$")
-                        if not w1 then
-                            w1, w2 = p:match("([%a%d%-]+)%s*,%s+([%a%d%-]+)$")
+                        local w1, w2, conn
+                        for _, c in ipairs(RANGE_WORD_CONNECTORS) do
+                            -- w2 is all words after the last connector ("thirty-five", "three hundred")
+                            local head, tail = lower_p:match("^(.*)%s+" .. c .. "%s+(.-)$")
+                            if tail then
+                                local tail_words = {}
+                                for w in tail:gmatch(WORD_CHARS .. "+") do
+                                    table.insert(tail_words, strip_edge_symbols(w))
+                                end
+                                w2 = table.concat(tail_words, " ")
+                                if not xray_units.parseNumberText(w2) then
+                                    head, w2 = nil, nil
+                                end
+                            end
+                            if head then
+                                -- Take the whole compound before the connector ("twenty-five to thirty")
+                                local head_words = {}
+                                for w in head:gmatch(WORD_CHARS .. "+") do
+                                    table.insert(head_words, strip_edge_symbols(w))
+                                end
+                                for i = #head_words, 1, -1 do
+                                    local phrase = table.concat(head_words, " ", i)
+                                    if not xray_units.parseNumberText(phrase) then break end
+                                    w1 = phrase
+                                end
+                                conn = c
+                                break
+                            end
+                        end
+                        if not conn then
+                            w1, w2 = lower_p:match("(" .. WORD_CHARS .. "+)%s*%-%s*(" .. WORD_CHARS .. "+)$")
+                            if w1 then conn = "-" end
                         end
                         if w1 and w2 then
-                            local phrase_words = {}
-                            for w in p:gmatch("[%a%d%-%.%,]+") do
-                                table.insert(phrase_words, w)
-                            end
-                            -- A range requires two distinct parsed parts separated by a connector.
-                            -- If the whole thing parses as a single compound (like "twenty three"), it's not a range.
-                            local is_compound = false
-                            local combined_val = xray_units.parseNumberText(w1 .. " " .. w2)
-                            if combined_val and not p:find("%s+to%s") and not p:find("%s+or%s") and not p:find("%s+and%s") and not p:find(",") then
-                                is_compound = true
-                            end
-                            
+                            w1, w2 = strip_edge_symbols(w1), strip_edge_symbols(w2)
+                            -- A hyphenated compound ("twenty-three") is not a range
+                            local is_compound = conn == "-" and xray_units.parseNumberText(w1 .. " " .. w2) ~= nil
                             if not is_compound then
                                 val1 = xray_units.parseNumberText(w1)
                                 val2 = xray_units.parseNumberText(w2)
                                 if val1 and val2 then
                                     is_range = true
-                                    num_str = p:match("([%a%d%-]+%s*[,]?%s*(?:to|or|%-|and|,)%s*[%a%d%-]+)$") or (w1 .. " to " .. w2)
+                                    num_str = w1 .. " " .. conn .. " " .. w2
                                 end
                             end
                         end
@@ -1024,8 +1279,8 @@ function M:scanBookForUnits(force)
                         if not val then
                             -- Single number or written compound (greedy backward accumulation)
                             local words = {}
-                            for w in p:gmatch("[%a%d%-%.%,]+") do
-                                table.insert(words, w)
+                            for w in p:gmatch("[%a\128-\255%d%-%.%,']+") do
+                                table.insert(words, strip_edge_symbols(w))
                             end
                             
                             local valid_words = {}
@@ -1074,13 +1329,13 @@ function M:scanBookForUnits(force)
                     end
                 end
                 
-                if val or (val1 and val2) then
+                if not inside_word and (val or (val1 and val2)) then
                     local matched_unit = matched_alias
                     local u = xray_units.UNIT_LOOKUP and xray_units.UNIT_LOOKUP[matched_unit]
                     if not u then
                         for _, unit_def in ipairs(xray_units.UNITS or {}) do
                             for _, alias in ipairs(unit_def.aliases) do
-                                if alias:lower() == matched_unit then
+                                if xray_units.utf8Lower(alias) == matched_unit then
                                     u = unit_def
                                     break
                                 end
@@ -1093,14 +1348,21 @@ function M:scanBookForUnits(force)
                         local conv_str
                         if is_range then
                             local conv_raw1 = xray_units.convert(val1, u.category, u.name, u.std_target)
-                            local conv_val1, conv_unit = xray_units.applySmartScaling(conv_raw1, u.category, u.std_target)
+                            local conv_val1, conv_unit1 = xray_units.applySmartScaling(conv_raw1, u.category, u.std_target)
                             local conv_raw2 = xray_units.convert(val2, u.category, u.name, u.std_target)
-                            local conv_val2 = xray_units.applySmartScaling(conv_raw2, u.category, u.std_target)
+                            local conv_val2, conv_unit2 = xray_units.applySmartScaling(conv_raw2, u.category, u.std_target)
                             
-                            if conv_unit == "c" then conv_unit = "°C"
-                            elseif conv_unit == "f" then conv_unit = "°F" end
+                            if conv_unit1 == "c" then conv_unit1 = "°C"
+                            elseif conv_unit1 == "f" then conv_unit1 = "°F" end
+                            if conv_unit2 == "c" then conv_unit2 = "°C"
+                            elseif conv_unit2 == "f" then conv_unit2 = "°F" end
                             
-                            conv_str = (is_vague and "≈" or "") .. xray_units.formatNumber(conv_val1, lang) .. "–" .. xray_units.formatNumber(conv_val2, lang) .. " " .. xray_units.pluralizeUnit(conv_val2, conv_unit)
+                            local prefix = (is_vague and "≈" or "")
+                            if conv_unit1 == conv_unit2 then
+                                conv_str = prefix .. xray_units.formatNumber(conv_val1, lang) .. "–" .. xray_units.formatNumber(conv_val2, lang) .. " " .. xray_units.pluralizeUnit(conv_val2, conv_unit2)
+                            else
+                                conv_str = prefix .. xray_units.formatNumber(conv_val1, lang) .. " " .. xray_units.pluralizeUnit(conv_val1, conv_unit1) .. "–" .. xray_units.formatNumber(conv_val2, lang) .. " " .. xray_units.pluralizeUnit(conv_val2, conv_unit2)
+                            end
                         else
                             local sign = ""
                             if u.category == "temp" then
@@ -1143,9 +1405,9 @@ function M:scanBookForUnits(force)
                                 end
                                 valid = true
                                 if not is_range then
-                                    local lower_orig = original_text:gsub("−", "-"):gsub("–", "-"):gsub("—", "-"):lower():gsub("\194\160", " "):gsub("%s+", " ")
-                                    local lower_num = num_str:gsub("^%s+", ""):gsub("%s+$", ""):lower():gsub("\194\160", " "):gsub("%s+", " ")
-                                    local lower_match = hit.matched_text:lower():gsub("\194\160", " "):gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", "")
+                                    local lower_orig = xray_units.utf8Lower(original_text:gsub("−", "-"):gsub("–", "-"):gsub("—", "-")):gsub("\194\160", " "):gsub("\226\128\175", " "):gsub("%s+", " ")
+                                    local lower_num = xray_units.utf8Lower(num_str:gsub("^%s+", ""):gsub("%s+$", "")):gsub("\194\160", " "):gsub("\226\128\175", " "):gsub("%s+", " ")
+                                    local lower_match = xray_units.utf8Lower(hit.matched_text):gsub("\194\160", " "):gsub("\226\128\175", " "):gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", "")
                                     
                                     if lower_orig ~= lower_match then
                                         if lower_orig:sub(1, #lower_num) == lower_num then
@@ -1189,6 +1451,8 @@ function M:scanBookForUnits(force)
             end
 
             self.unit_xp_matches = xp_matches
+            hits = nil
+            collectgarbage("collect")
             local t3 = os.clock()
             log(string.format("scanBookForUnits: Lua processing took %.2fs, %d unit matches", t3 - t_start_lua, #xp_matches))
             log(string.format("scanBookForUnits: TOTAL %.2fs", t3 - t0))
@@ -1209,7 +1473,7 @@ function M:scanBookForUnits(force)
             progress_msg:reportProgress(95)
             log("scanBookForUnits: checkpoint G — scheduling cache write")
             UIManager:scheduleIn(0.5, function()
-                if not self.destroyed then
+                if not self.destroyed and self.ui and self.ui.document then
                     log("scanBookForUnits: checkpoint H — writing cache file")
                     self:saveUnitCache(resolved_dir)
                 end
@@ -1217,8 +1481,11 @@ function M:scanBookForUnits(force)
         end)
         
         self._unit_scan_in_progress = false
-        progress_msg:reportProgress(100)
-        progress_msg:close()
+        self.active_unit_scan_dialog = nil
+        pcall(function()
+            progress_msg:reportProgress(100)
+            progress_msg:close()
+        end)
         
         if not ok_scan then
             log("scanBookForUnits async error: " .. tostring(err_scan))
@@ -1328,13 +1595,16 @@ function UnitTooltip:init()
     local c = self.conversion
     local text = c.converted
     
-    local fs = _getPopupFontSize(self.plugin)
-    local doc_family
-    if self.plugin and self.plugin.ui and self.plugin.ui.font then
-        doc_family = self.plugin.ui.font.font_face
-    end
-    if not doc_family and G_reader_settings then
-        doc_family = G_reader_settings:readSetting("cre_font_family")
+    local metrics = (self.plugin and self.plugin.calculatePopupFontMetrics and self.plugin:calculatePopupFontMetrics(text))
+    local fs = metrics and metrics.fs or _getPopupFontSize(self.plugin)
+    local doc_family = metrics and metrics.doc_family
+    if not doc_family then
+        if self.plugin and self.plugin.ui and self.plugin.ui.font then
+            doc_family = self.plugin.ui.font.font_face
+        end
+        if not doc_family and G_reader_settings then
+            doc_family = G_reader_settings:readSetting("cre_font_family")
+        end
     end
     local face = getFontSafe(doc_family, fs)
     
@@ -1437,6 +1707,22 @@ function UnitTooltip:init()
             }
         }
     }
+    self.key_events = {
+        Close = {
+            { "Escape" },
+            { "Back" },
+            { "q" },
+            { "Q" },
+            { "Return" },
+            { "KP_Enter" },
+            { "Select" },
+            { "Space" },
+        }
+    }
+    local Device = require("device")
+    if Device.hasKeys and Device:hasKeys() and Device.input and Device.input.group and Device.input.group.Back then
+        table.insert(self.key_events.Close, { Device.input.group.Back })
+    end
     
     local OverlapGroup = require("ui/widget/overlapgroup")
     self[1] = OverlapGroup:new{
@@ -1529,4 +1815,5 @@ end
 
 M._PointerArrow = _PointerArrow
 M._draw_underline = _draw_underline
+M.UnitTooltip = UnitTooltip
 return M

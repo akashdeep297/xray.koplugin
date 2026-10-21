@@ -11,6 +11,7 @@ package.loaded["device"] = {
     isPocketBook = function() return false end,
     isKobo = function() return false end,
     isKoboV2 = function() return false end,
+    isTouchDevice = function() return true end,
     screen = {
         getWidth = function() return 600 end,
         getHeight = function() return 800 end,
@@ -23,21 +24,40 @@ package.loaded["docsettings"] = {
 }
 
 package.loaded["lfs"] = {
-    attributes = function(path) 
-        -- Basic mock: if it ends in .sdr, it's a directory
+    attributes = function(path, req) 
+        if not path then return nil end
         if path:match("%.sdr$") or path:match("%.sdr/$") then
-            return { mode = "directory" }
+            return { mode = "directory", modification = 123456789 }
         end
-        -- If we can open it, it's a file
+        local ok_dir = os.execute("test -d '" .. tostring(path):gsub("'", "'\\''") .. "' 2>/dev/null")
+        if ok_dir == 0 or ok_dir == true then
+            return { mode = "directory", modification = 123456789 }
+        end
         local f = io.open(path, "r")
         if f then
+            local sz = f:seek("end") or 0
             f:close()
-            return { mode = "file" }
+            return { mode = "file", size = sz, modification = 123456789 }
         end
         return nil
     end,
+    dir = function(path)
+        local pipe = io.popen("ls -a1 '" .. tostring(path):gsub("'", "'\\''") .. "' 2>/dev/null")
+        if not pipe then
+            return function() return nil end
+        end
+        return function()
+            local line = pipe:read("*line")
+            if not line then
+                pipe:close()
+                return nil
+            end
+            return line
+        end
+    end,
     mkdir = function() return true end
 }
+package.loaded["libs/libkoreader-lfs"] = package.loaded["lfs"]
 
 package.loaded["logger"] = {
     info = function(...) end,
@@ -47,27 +67,37 @@ package.loaded["logger"] = {
 }
 
 package.loaded["xray_logger"] = {
-    log = function(...) print(...) end,
+    log = function(...) end,
+    info = function(...) end,
+    warn = function(...) end,
+    err = function(...) end,
 }
 
 package.loaded["datastorage"] = {
-    getSettingsDir = function() return "/tmp/koreader/settings" end
+    getSettingsDir = function() return "/tmp/koreader/settings" end,
+    getDataDir = function() return "/tmp/koreader/data" end
 }
 
 -- UI tracking for testing
 _G.ui_tracker = {
     shown = {},
     last_shown = nil,
+    last_refreshtype = nil,
     closed = {}
 }
 
 package.loaded["ui/uimanager"] = {
     show = function(self, widget, refreshtype, region, x, y)
         local w = type(self) == "table" and widget or self
+        local rtype = type(self) == "table" and refreshtype or nil
         local posX = type(self) == "table" and x or refreshtype
         local posY = type(self) == "table" and y or region
+        if w and type(w.onShow) == "function" then
+            pcall(function() w:onShow() end)
+        end
         table.insert(_G.ui_tracker.shown, w)
         _G.ui_tracker.last_shown = w
+        _G.ui_tracker.last_refreshtype = rtype
         _G.ui_tracker.last_show_x = posX
         _G.ui_tracker.last_show_y = posY
     end,
@@ -105,7 +135,9 @@ package.loaded["ui/widget/progressbardialog"] = {
 }
 package.loaded["ui/widget/buttondialog"] = {
     new = function(a, b) 
-        local dialog = { type = "ButtonDialog", args = b or a }
+        local args = b or a or {}
+        local dialog = { type = "ButtonDialog", args = args }
+        for k, v in pairs(args) do dialog[k] = v end
         dialog.getSize = function() return { w = 800, h = 100 } end
         return dialog
     end
@@ -119,8 +151,27 @@ package.loaded["ui/widget/textviewer"] = {
 package.loaded["ui/widget/menu"] = {
     new = function(a, b) return { type = "Menu", args = b or a } end
 }
+package.loaded["ui/widget/menuitem"] = {
+    onFocus = function(self) return true end,
+    onUnfocus = function(self) return true end,
+}
+package.loaded["ui/widget/imagewidget"] = {
+    new = function(a, b) 
+        local iw = { type = "ImageWidget", args = b or a }
+        iw.getSize = function() return { w = (b or a or {}).width or 200, h = (b or a or {}).height or 200 } end
+        iw.paintTo = function() end
+        return iw
+    end
+}
+package.loaded["ui/renderimage"] = {
+    renderImageFile = function() return nil end,
+    scaleBlitBuffer = function() return nil end,
+}
 package.loaded["ui/widget/verticalgroup"] = {
-    new = function(a, b) return { type = "VerticalGroup", args = b or a } end
+    new = function(a, b) return { type = "VerticalGroup", args = b or a, getSize = function() return { w = 400, h = 40 } end } end
+}
+package.loaded["ui/widget/verticalspan"] = {
+    new = function(a, b) return { type = "VerticalSpan", args = b or a, getSize = function() return { w = 0, h = (b or a or {}).width or 0 } end } end
 }
 package.loaded["ui/widget/widget"] = (function()
     local klass = {}
@@ -145,7 +196,21 @@ package.loaded["ui/widget/widgetcontainer"] = {
 package.loaded["ui/widget/container/framecontainer"] = {
     new = function(a, b) 
         local fc = { type = "FrameContainer", args = b or a }
-        fc.getSize = function() return { w = 800, h = 300 } end
+        local args = b or a or {}
+        for k, v in pairs(args) do fc[k] = v end
+        fc.getSize = function(self)
+            local content = self[1] or (self.args and self.args[1])
+            if not content then
+                error("FrameContainer:getSize called on FrameContainer with no children!")
+            end
+            return { w = 800, h = 300 }
+        end
+        fc.paintTo = function(self, bb, x, y)
+            local content = self[1] or (self.args and self.args[1])
+            if content and content.paintTo then
+                content:paintTo(bb, x, y)
+            end
+        end
         return fc
     end
 }
@@ -159,7 +224,57 @@ package.loaded["ui/widget/container/alphacontainer"] = {
     end
 }
 package.loaded["ui/widget/container/centercontainer"] = {
-    new = function(a, b) return { type = "CenterContainer", args = b or a } end
+    new = function(a, b) 
+        local cc = { type = "CenterContainer", args = b or a }
+        cc.getSize = function() return { w = 800, h = 600 } end
+        return cc
+    end
+}
+package.loaded["ui/widget/container/leftcontainer"] = {
+    new = function(a, b) 
+        local lc = { type = "LeftContainer", args = b or a }
+        lc.getSize = function() return { w = 400, h = 600 } end
+        return lc
+    end
+}
+package.loaded["ui/widget/container/rightcontainer"] = {
+    new = function(a, b) 
+        local rc = { type = "RightContainer", args = b or a }
+        rc.getSize = function() return { w = 400, h = 600 } end
+        return rc
+    end
+}
+package.loaded["ui/widget/container/bottomcontainer"] = {
+    new = function(a, b) 
+        local args = b or a or {}
+        local bc = { type = "BottomContainer", args = args }
+        for k, v in pairs(args) do bc[k] = v end
+        bc.getSize = function() return { w = 800, h = 100 } end
+        bc.handleEvent = function(s, ev)
+            if s.propagateEvent then return s:propagateEvent(ev) end
+            for i = 1, #s do
+                if s[i] and s[i].handleEvent and s[i]:handleEvent(ev) then return true end
+            end
+            return false
+        end
+        return bc
+    end
+}
+package.loaded["ui/widget/overlapgroup"] = {
+    new = function(a, b) 
+        local args = b or a or {}
+        local og = { type = "OverlapGroup", args = args }
+        for k, v in pairs(args) do og[k] = v end
+        og.getSize = function() return { w = 800, h = 600 } end
+        og.handleEvent = function(s, ev)
+            if s.propagateEvent then return s:propagateEvent(ev) end
+            for i = 1, #s do
+                if s[i] and s[i].handleEvent and s[i]:handleEvent(ev) then return true end
+            end
+            return false
+        end
+        return og
+    end
 }
 package.loaded["ui/widget/container/movablecontainer"] = {
     new = function(a, b) return { type = "MovableContainer", args = b or a } end
@@ -182,6 +297,13 @@ package.loaded["ui/widget/container/inputcontainer"] = (function()
         end
         return prototype
     end
+    klass.handleEvent = function(s, ev)
+        if s.propagateEvent and s:propagateEvent(ev) then return true end
+        for i = 1, #s do
+            if s[i] and s[i].handleEvent and s[i]:handleEvent(ev) then return true end
+        end
+        return false
+    end
     klass.new = function(self, args)
         return klass:extend(args):new()
     end
@@ -193,9 +315,6 @@ package.loaded["ui/widget/container/leftcontainer"] = {
 package.loaded["ui/widget/container/rightcontainer"] = {
     new = function(a, b) return { type = "RightContainer", args = b or a } end
 }
-package.loaded["ui/widget/container/bottomcontainer"] = {
-    new = function(a, b) return { type = "BottomContainer", args = b or a } end
-}
 package.loaded["ui/widget/textboxwidget"] = {
     new = function(a, b) return { type = "TextBoxWidget", args = b or a } end
 }
@@ -206,10 +325,14 @@ package.loaded["ui/widget/verticalspan"] = {
     new = function(a, b) return { type = "VerticalSpan", args = b or a } end
 }
 package.loaded["ui/widget/horizontalgroup"] = {
-    new = function(a, b) return { type = "HorizontalGroup", args = b or a } end
+    new = function(a, b)
+        local hg = { type = "HorizontalGroup", args = b or a }
+        hg.getSize = function() return { w = 200, h = 30 } end
+        return hg
+    end
 }
 package.loaded["ui/widget/horizontalspan"] = {
-    new = function(a, b) return { type = "HorizontalSpan", args = b or a } end
+    new = function(a, b) return { type = "HorizontalSpan", args = b or a, getSize = function() return { w = (b or a or {}).width or 0, h = 0 } end } end
 }
 package.loaded["ui/size"] = {
     line = { thick = 2 },
@@ -217,9 +340,6 @@ package.loaded["ui/size"] = {
 }
 package.loaded["ui/geometry"] = {
     new = function(a, b) return b or a end
-}
-package.loaded["ui/widget/horizontalgroup"] = {
-    new = function(a, b) return { type = "HorizontalGroup", args = b or a } end
 }
 package.loaded["ui/widget/table"] = {
     new = function(a, b) return { type = "Table", args = b or a } end
@@ -238,6 +358,14 @@ package.loaded["ui/widget/button"] = {
         return btn
     end
 }
+package.loaded["ui/widget/inputdialog"] = {
+    new = function(a, b)
+        local dialog = { type = "InputDialog", args = b or a }
+        dialog.getInputText = function() return "test_key" end
+        dialog.onShowKeyboard = function() end
+        return dialog
+    end
+}
 package.loaded["ffi/blitbuffer"] = {
     COLOR_BLACK = 0,
     COLOR_WHITE = 1,
@@ -250,11 +378,14 @@ package.loaded["ffi/blitbuffer"] = {
 package.loaded["ui/font"] = {
     getFace = function() return {} end
 }
-package.loaded["ui/rendertext"] = {}
+package.loaded["ui/rendertext"] = {
+    sizeUtf8Text = function(self, ...) return { x = 50, y = 20 } end
+}
 package.loaded["ui/event"] = {
     new = function(a, b, c) 
-        if type(a) == "string" then return { name = a, args = b } end
-        return { name = b, args = c }
+        local event_name = type(a) == "string" and a or b
+        local event_args = type(a) == "string" and b or c
+        return { name = event_name, type = event_name, args = event_args }
     end
 }
 package.loaded["ui/gesturerange"] = {
@@ -269,6 +400,12 @@ package.loaded["ui/trapper"] = {
 }
 package.loaded["xray_logger"] = {
     log = function(...) end,
+}
+package.loaded["ui/network/manager"] = {
+    runWhenOnline = function(self, fn)
+        local callback = type(self) == "function" and self or fn
+        if callback then callback() end
+    end
 }
 package.loaded["socket.http"] = {}
 package.loaded["ssl.https"] = {}
@@ -358,7 +495,17 @@ function _G.createMockPlugin()
         },
         ai_helper = {
             log = function() end,
-            settings = {}
+            settings = {},
+            providers = {
+                gemini = { name = "Google Gemini", api_key = "test_key" },
+                chatgpt = { name = "ChatGPT", api_key = "" },
+                deepseek = { name = "DeepSeek", api_key = "" },
+                claude = { name = "Anthropic Claude", api_key = "" },
+                custom1 = { name = "Custom API 1", api_key = "" },
+                custom2 = { name = "Custom API 2", api_key = "" },
+            },
+            clearAllAPIKeys = function() end,
+            clearProviderKey = function() end,
         },
         characters = {},
         locations = {},
@@ -370,7 +517,9 @@ function _G.createMockPlugin()
         deduplicateByName = function(self, list) return list end,
         sortDataByFrequency = function(self, list) return list end,
         assignTimelinePages = function() end,
-        sortTimelineByTOC = function() end
+        filterOrphanTimelineEvents = function(self, list) return list end,
+        sortTimelineByTOC = function() end,
+        getSubMenuItems = function() return {} end,
     }
     return plugin
 end

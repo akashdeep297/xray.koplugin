@@ -38,6 +38,7 @@ describe("xray_utils", function()
             device.isPocketBook = function() return false end
             device.isAndroid = function() return false end
             assert.is_false(utils:isLowPowerForScan())
+            device.isKindle = function() return true end
         end)
     end)
 
@@ -103,6 +104,230 @@ describe("xray_utils", function()
             local title, desc = utils:getFriendlyError("error_something_weird", "Crazy error", loc)
             assert.are.equal("error_unknown_title", title)
             assert.are.equal("error_unknown_desc:Crazy error", desc)
+        end)
+    end)
+
+    describe("flattenTOC", function()
+        it("flattens a nested TOC structure with array children", function()
+            local nested_toc = {
+                { title = "Title Page", page = 1 },
+                {
+                    title = "Part I", page = 2,
+                    { title = "Chapter 1", page = 3 },
+                    { title = "Chapter 2", page = 10, { title = "Section 2.1", page = 12 } }
+                },
+                { title = "Part II", page = 20 }
+            }
+
+            local flat = utils:flattenTOC(nested_toc)
+            assert.are.equal(6, #flat)
+            assert.are.equal("Title Page", flat[1].title)
+            assert.are.equal("Part I", flat[2].title)
+            assert.are.equal("Chapter 1", flat[3].title)
+            assert.are.equal("Chapter 2", flat[4].title)
+            assert.are.equal("Section 2.1", flat[5].title)
+            assert.are.equal("Part II", flat[6].title)
+        end)
+    end)
+
+    describe("detectProviderFromKey", function()
+        it("detects modern Google Gemini AQ.* keys", function()
+            local prov, key = utils:detectProviderFromKey("AQ.TEST_GEMINI_MOCK_KEY_1234567890abcdef")
+            assert.are.equal("gemini", prov)
+            assert.are.equal("AQ.TEST_GEMINI_MOCK_KEY_1234567890abcdef", key)
+        end)
+
+        it("detects classic Google Gemini AIza* keys", function()
+            local prov, key = utils:detectProviderFromKey("AIzaSyD-9xK1234567890abcdefghijklmnopqr")
+            assert.are.equal("gemini", prov)
+            assert.are.equal("AIzaSyD-9xK1234567890abcdefghijklmnopqr", key)
+        end)
+
+        it("detects Anthropic Claude sk-ant-* keys", function()
+            local prov, key = utils:detectProviderFromKey("sk-ant-api03-abcdef1234567890ghijklmnopqrstuv")
+            assert.are.equal("claude", prov)
+            assert.are.equal("sk-ant-api03-abcdef1234567890ghijklmnopqrstuv", key)
+        end)
+
+        it("detects OpenRouter sk-or-* keys", function()
+            local prov, key = utils:detectProviderFromKey("sk-or-v1-abcdef1234567890abcdef1234567890")
+            assert.are.equal("custom1", prov)
+            assert.are.equal("sk-or-v1-abcdef1234567890abcdef1234567890", key)
+        end)
+
+        it("detects OpenAI sk-proj-* and sk-* keys", function()
+            local prov, key = utils:detectProviderFromKey("sk-proj-abcdef1234567890abcdef1234567890")
+            assert.are.equal("chatgpt", prov)
+            assert.are.equal("sk-proj-abcdef1234567890abcdef1234567890", key)
+        end)
+    end)
+
+    describe("utf8Lower", function()
+        it("lowercases ASCII text", function()
+            assert.are.equal("hello world", utils:utf8Lower("HELLO WORLD"))
+            assert.are.equal("john watson", utils:utf8Lower("John Watson"))
+        end)
+
+        it("lowercases Cyrillic text (Russian, Ukrainian, Serbian, Belarusian, Macedonian)", function()
+            assert.are.equal("раскольников", utils:utf8Lower("Раскольников"))
+            assert.are.equal("раскольников", utils:utf8Lower("РАСКОЛЬНИКОВ"))
+            assert.are.equal("война и мир", utils:utf8Lower("Война и Мир"))
+            assert.are.equal("ёж", utils:utf8Lower("ЁЖ"))
+            assert.are.equal("київ", utils:utf8Lower("КИЇВ"))
+            assert.are.equal("україна", utils:utf8Lower("Україна"))
+            assert.are.equal("беларусь", utils:utf8Lower("БЕЛАРУСЬ"))
+            assert.are.equal("крагујевац", utils:utf8Lower("Крагујевац"))
+        end)
+
+        it("lowercases Latin Extended & accented characters", function()
+            assert.are.equal("émile zola", utils:utf8Lower("ÉMILE ZOLA"))
+            assert.are.equal("łódź", utils:utf8Lower("ŁÓDŹ"))
+            assert.are.equal("kraków", utils:utf8Lower("KRAKÓW"))
+            assert.are.equal("čapek", utils:utf8Lower("ČAPEK"))
+            assert.are.equal("žižek", utils:utf8Lower("ŽIŽEK"))
+        end)
+
+        it("lowercases Greek text", function()
+            assert.are.equal("αθήνα", utils:utf8Lower("ΑΘΉΝΑ"))
+            assert.are.equal("σωκράτησ", utils:utf8Lower("ΣΩΚΡΆΤΗΣ"))
+            assert.are.equal("ελλάδα", utils:utf8Lower("ΕΛΛΆΔΑ"))
+        end)
+    end)
+
+    describe("trimPunctuation", function()
+        it("trims ASCII punctuation and whitespace", function()
+            assert.are.equal("Hello", utils:trimPunctuation("...Hello!"))
+            assert.are.equal("John's", utils:trimPunctuation("  John's  "))
+            assert.are.equal("Watson", utils:trimPunctuation("Watson,"))
+        end)
+
+        it("trims Unicode quotes, guillemets, and dashes without harming Cyrillic letters", function()
+            assert.are.equal("Раскольников", utils:trimPunctuation("«Раскольников»"))
+            assert.are.equal("Раскольников", utils:trimPunctuation("“Раскольников”"))
+            assert.are.equal("Раскольников", utils:trimPunctuation("—Раскольников—"))
+            assert.are.equal("Раскольников", utils:trimPunctuation("...Раскольников!"))
+            assert.are.equal("Война и мир", utils:trimPunctuation("«Война и мир»"))
+        end)
+
+        it("trims CJK punctuation", function()
+            assert.are.equal("阿Q", utils:trimPunctuation("「阿Q」"))
+            assert.are.equal("红楼梦", utils:trimPunctuation("《红楼梦》"))
+            assert.are.equal("贾宝玉", utils:trimPunctuation("【贾宝玉】"))
+        end)
+    end)
+
+    describe("Arabic & CJK script detection", function()
+        it("detects Arabic script correctly", function()
+            assert.is_true(utils:textHasArabic("باريستان سلمي"))
+            assert.is_true(utils:textHasArabic("فارس وحارس الملكة"))
+            assert.is_true(utils:textHasArabic("Aliases: باريستان الجسور"))
+            assert.is_false(utils:textHasArabic("Barristan Selmy"))
+            assert.is_false(utils:textHasArabic("Раскольников"))
+            assert.is_false(utils:textHasArabic("红楼梦"))
+            assert.is_false(utils:textHasArabic(""))
+            assert.is_false(utils:textHasArabic(nil))
+        end)
+
+        it("detects Arabic font families correctly", function()
+            assert.is_true(utils:isArabicFontFamily("Amiri"))
+            assert.is_true(utils:isArabicFontFamily("Noto Sans Arabic"))
+            assert.is_true(utils:isArabicFontFamily("Scheherazade New"))
+            assert.is_true(utils:isArabicFontFamily("Naskh Regular"))
+            assert.is_false(utils:isArabicFontFamily("Bookerly"))
+            assert.is_false(utils:isArabicFontFamily("Noto Serif"))
+            assert.is_false(utils:isArabicFontFamily(nil))
+        end)
+
+        it("detects Arabic in entities", function()
+            local ar_entity = {
+                name = "باريستان سلمي",
+                role = "Supporting Protagonist",
+                description = "فارس شجاع ومخلص يخدم كحارس لملكة ميرين",
+            }
+            assert.is_true(utils:entityHasArabic(ar_entity))
+
+            local en_entity = {
+                name = "Barristan Selmy",
+                role = "Supporting Protagonist",
+                description = "A bold knight.",
+            }
+            assert.is_false(utils:entityHasArabic(en_entity))
+        end)
+
+        it("detects CJK in entities", function()
+            local cjk_entity = {
+                name = "贾宝玉",
+                role = "Protagonist",
+                description = "红楼梦主角",
+            }
+            assert.is_true(utils:entityHasCJK(cjk_entity))
+
+            local en_entity = {
+                name = "Barristan Selmy",
+                role = "Supporting Protagonist",
+                description = "A bold knight.",
+            }
+            assert.is_false(utils:entityHasCJK(en_entity))
+        end)
+    end)
+
+    describe("Slovak/Czech declension helpers", function()
+        it("lowercases Slovak-only capitals", function()
+            assert.are.equal("ľudovít", utils:utf8Lower("Ľudovít"))
+            assert.are.equal("ĺ ŕ", utils:utf8Lower("Ĺ Ŕ"))
+            assert.are.equal("ěšť", utils:utf8Lower("ĚŠŤ"))
+        end)
+
+        it("recognizes declined forms of names", function()
+            assert.is_true(utils:isInflectedForm("peter", "petra"))
+            assert.is_true(utils:isInflectedForm("peter", "petrovi"))
+            assert.is_true(utils:isInflectedForm("pavol", "pavlom"))
+            assert.is_true(utils:isInflectedForm("janko", "janka"))
+            assert.is_true(utils:isInflectedForm("bratislava", "bratislave"))
+            assert.is_true(utils:isInflectedForm("mária", "márie"))
+            assert.is_true(utils:isInflectedForm("tomáš", "tomášovi"))
+            assert.is_true(utils:isInflectedForm("harry", "harryho"))
+            -- Czech
+            assert.is_true(utils:isInflectedForm("petr", "petrovi"))
+            assert.is_true(utils:isInflectedForm("karel", "karla"))
+            assert.is_true(utils:isInflectedForm("olomouc", "olomouci"))
+            assert.is_true(utils:isInflectedForm("ostrava", "ostravě"))
+            assert.is_true(utils:isInflectedForm("brno", "brně"))
+            assert.is_true(utils:isInflectedForm("olga", "olgou"))
+            -- 4-letter names ending in a vowel
+            assert.is_true(utils:isInflectedForm("jana", "janou"))
+            assert.is_true(utils:isInflectedForm("anna", "anny"))
+            assert.is_true(utils:isInflectedForm("paľo", "paľovi"))
+        end)
+
+        it("rejects unrelated words and too-short names", function()
+            assert.is_false(utils:isInflectedForm("peter", "pavol"))
+            assert.is_false(utils:isInflectedForm("peter", "petržalka"))
+            assert.is_false(utils:isInflectedForm("eva", "evy"))
+            assert.is_false(utils:isInflectedForm("jana", "január"))
+            assert.is_false(utils:isInflectedForm("hana", "hanobiť"))
+            assert.is_false(utils:isInflectedForm("bratislava", "bratislavskejšieho"))
+        end)
+
+        it("detects Slovak from the X-Ray language or the book language", function()
+            assert.is_true(utils:usesInflection({ ai_helper = { current_language = "sk" } }))
+            assert.is_true(utils:usesInflection({ ai_helper = { current_language = "cs" } }))
+            assert.is_true(utils:usesInflection({ ui = { document = { getProps = function() return { language = "sk-SK" } end } } }))
+            assert.is_true(utils:usesInflection({ ui = { document = { getProps = function() return { language = "cs" } end } } }))
+            assert.is_false(utils:usesInflection({ ai_helper = { current_language = "en" },
+                ui = { document = { getProps = function() return { language = "en-US" } end } } }))
+            assert.is_false(utils:usesInflection(nil))
+            assert.is_true(utils:usesInflection({ ui = { document = { getProps = function() return { language = "slk" } end } } }))
+            assert.is_true(utils:usesInflection({ ui = { document = { getProps = function() return { language = "cze" } end } } }))
+            assert.is_false(utils:usesInflection({ ui = { document = { getProps = function() return { language = "slovenian" } end } } }))
+        end)
+
+        it("maps ISO 639-2 book language codes", function()
+            assert.are.equal("sk", utils:languageFromIso639_2("slk"))
+            assert.are.equal("cs", utils:languageFromIso639_2("ces-CZ"))
+            assert.are.equal("de", utils:languageFromIso639_2("ger"))
+            assert.is_nil(utils:languageFromIso639_2("sk"))
+            assert.is_nil(utils:languageFromIso639_2("slovenian"))
         end)
     end)
 end)

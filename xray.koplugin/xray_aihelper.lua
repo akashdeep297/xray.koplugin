@@ -5,11 +5,41 @@ local ok_ltn12, ltn12 = pcall(require, "ltn12")
 local ok_socket, socket = pcall(require, "socket")
 local ok_socketutil, socketutil = pcall(require, "socketutil")
 
+local process_ffi
+do
+    local ok_ffi, ffi = pcall(require, "ffi")
+    if ok_ffi then
+        pcall(function()
+            ffi.cdef[[
+                int close(int fd);
+                int fork(void);
+                int kill(int pid, int sig);
+                int waitpid(int pid, int *status, int options);
+                void _exit(int status);
+            ]]
+        end)
+        process_ffi = ffi
+    end
+end
+
+local SIGKILL = 9
+local WNOHANG = 1
+local REAP_INITIAL_DELAY = 0.1
+local REAP_MAX_DELAY = 1
+local REAP_MAX_ATTEMPTS = 10
+
 local logger = require("logger")
 local plugin_path = ((...) or ""):match("(.-)[^%.]+$") or ""
 local XRayLogger = require(plugin_path .. "xray_logger")
 local Trapper = require("ui/trapper")
 local utils = require(plugin_path .. "xray_utils")
+
+-- Series index for prompts: 3 -> "3", 2.5 -> "2.5"
+local function formatSeriesIndex(index)
+    local n = tonumber(index) or 1
+    if n == math.floor(n) then return string.format("%d", n) end
+    return tostring(n)
+end
 
 -- Optimization: Use rapidjson if available
 local json_ok, json = pcall(require, "json")
@@ -19,7 +49,7 @@ end
 
 -- Single source of truth for default AI models
 local DEFAULT_AI = {
-    primary   = { provider = "gemini", model = "gemini-3.6-flash" },
+    primary   = { provider = "gemini", model = "gemini-3.8-flash" },
     secondary = { provider = "gemini", model = "gemini-3.5-flash-lite" },
 }
 
@@ -152,10 +182,15 @@ end
 -- Backward compatibility for internal calls
 local sanitize_utf8 = function(s) return AIHelper:sanitize_utf8(s) end
 
+local function is_openai_reasoning_model(model)
+    local major = tonumber(model:match("^gpt%-(%d+)"))
+    return (major and major >= 5) or model:match("^o%d") ~= nil
+end
+
 function AIHelper:getChatGPTTokenConfig(model)
     -- OpenAI reasoning models (o1, o3) and newer generations (gpt-5+) REQUIRE max_completion_tokens.
     -- Modern flagship models (gpt-4o, gpt-4o-mini) also support it.
-    if model:find("^o[13]") or model:find("^gpt%-5") or model:find("^gpt%-4o") then
+    if is_openai_reasoning_model(model) or model:find("^gpt%-4o") then
         return "max_completion_tokens", 32000
     end
     
@@ -238,7 +273,7 @@ function AIHelper:buildComprehensiveRequest(title, author, context, prompt_overr
     for _, ai in ipairs({ primary, secondary }) do
         local config = self.providers[ai.provider]
         if config and config.api_key and config.api_key ~= "" then
-            local url, headers, body
+            local url, headers, body, stream_format
             local resolved_model = self:resolveModel(ai.provider, ai.model)
             if ai.provider == "gemini" then
                 local model = resolved_model or DEFAULT_AI.primary.model
@@ -293,7 +328,7 @@ function AIHelper:buildComprehensiveRequest(title, author, context, prompt_overr
                     generationConfig = gen_config
                 })
             elseif self:isAnthropic(ai.provider, config.endpoint) then
-                local model = resolved_model or "claude-3-7-sonnet-latest"
+                local model = resolved_model or "claude-sonnet-5"
                 url = config.endpoint or "https://api.anthropic.com/v1/messages"
                 headers = {
                     ["Content-Type"] = "application/json",
@@ -306,25 +341,17 @@ function AIHelper:buildComprehensiveRequest(title, author, context, prompt_overr
                     headers["Authorization"] = "Bearer " .. config.api_key
                 end
                 
-                if ai.provider == "custom1" or ai.provider == "custom2" then
-                    if (config.endpoint or ""):find("openrouter.ai") then
-                        headers["HTTP-Referer"]      = "https://github.com/koreader/koreader-xray-plugin"
-                        headers["X-Title"] = "KOReader X-Ray"
-                    end
+                local is_openrouter = (ai.provider == "custom1" or ai.provider == "custom2")
+                    and (config.endpoint or ""):find("openrouter.ai", 1, true)
+                if is_openrouter then
+                    headers["HTTP-Referer"] = "https://github.com/koreader/koreader-xray-plugin"
+                    headers["X-Title"] = "KOReader X-Ray"
                 end
                 
                 local system_instruction_text = (self.prompts and self.prompts.system_instruction or "Return valid JSON ONLY.") .. " You MUST output strictly valid JSON, starting with '{'."
                 
-                local req_body = {
-                    model = model,
-                    max_tokens = 8192,  -- default for non-thinking models; overridden below
-                    system = system_instruction_text,
-                    messages = {
-                        { role = "user", content = prompt },
-                        { role = "assistant", content = "{" }
-                    }
-                }
-                
+                local is_thinking = false
+                local thinking_budget = nil
                 if model:find("sonnet") or model:find("opus") or model:find("haiku") then
                     local current_effort = self.settings and self.settings.reasoning_effort
                     if current_effort then
@@ -335,22 +362,45 @@ function AIHelper:buildComprehensiveRequest(title, author, context, prompt_overr
                         if model:find("haiku") and budget > 2000 then
                             self:log(string.format("AIHelper: Haiku detected — capping thinking budget from %d to 2000 (haiku max_tokens=8192)", budget))
                             budget = 2000
-                            req_body.max_tokens = 8192
-                        else
-                            -- For sonnet/opus: dynamically scale max_tokens to always leave 8000 tokens for the JSON response.
-                            -- Without this, at 'high' effort budget_tokens==max_tokens leaving zero room for output.
-                            local output_reserve = 8000
-                            req_body.max_tokens = budget + output_reserve
                         end
-                        -- Claude extended thinking configuration
-                        req_body.thinking = { type = "enabled", budget_tokens = budget }
+                        thinking_budget = budget
+                        is_thinking = true
                     end
+                end
+
+                local claude_messages = {
+                    { role = "user", content = prompt }
+                }
+
+                local req_body = {
+                    model = model,
+                    max_tokens = 8192,  -- default for non-thinking models; overridden below
+                    system = system_instruction_text,
+                    messages = claude_messages
+                }
+
+                if is_thinking then
+                    if model:find("haiku") then
+                        req_body.max_tokens = 8192
+                    else
+                        -- For sonnet/opus: dynamically scale max_tokens to always leave 8000 tokens for the JSON response.
+                        -- Without this, at 'high' effort budget_tokens==max_tokens leaving zero room for output.
+                        local output_reserve = 8000
+                        req_body.max_tokens = thinking_budget + output_reserve
+                    end
+                    -- Claude extended thinking configuration
+                    req_body.thinking = { type = "enabled", budget_tokens = thinking_budget }
                 end
                 
                 -- Per-slot "Is Reasoning Model" setting: raise token ceiling
                 local is_reasoning = self.settings and self.settings[ai.provider .. "_is_reasoning"]
                 if is_reasoning then
                     req_body.max_tokens = 32000
+                end
+                if is_openrouter then
+                    req_body.stream = true
+                    headers["Accept"] = "text/event-stream"
+                    stream_format = "anthropic"
                 end
                 
                 body = json.encode(req_body)
@@ -359,7 +409,7 @@ function AIHelper:buildComprehensiveRequest(title, author, context, prompt_overr
                 url = config.endpoint or "https://api.openai.com/v1/chat/completions"
                 headers = { ["Content-Type"] = "application/json", ["Authorization"] = "Bearer " .. config.api_key }
                 local system_instruction_text = self.prompts and self.prompts.system_instruction or "Return valid JSON ONLY."
-                local is_openai_reasoning = (model:find("^gpt%-5") or model:find("^o[13]"))
+                local is_openai_reasoning = is_openai_reasoning_model(model)
                 if is_openai_reasoning then
                     system_instruction_text = system_instruction_text .. " You MUST output strictly valid JSON, starting with '{'."
                 else
@@ -399,7 +449,7 @@ function AIHelper:buildComprehensiveRequest(title, author, context, prompt_overr
                 -- Also raise max_completion_tokens: GPT-5 models support 128k output; at xhigh effort
                 -- OpenAI recommends reserving ~25k for reasoning, so 65k is a safe ceiling.
                 if (ai.provider == "chatgpt" or ai.provider == "custom1" or ai.provider == "custom2")
-                    and (model:find("^gpt%-5") or model:find("^o[13]")) then
+                    and is_openai_reasoning then
                     local current_effort = self.settings and self.settings.reasoning_effort
                     if current_effort then
                         req_body.reasoning_effort = current_effort
@@ -412,9 +462,12 @@ function AIHelper:buildComprehensiveRequest(title, author, context, prompt_overr
                 end
                 
                 if ai.provider == "custom1" or ai.provider == "custom2" then
-                    if (config.endpoint or ""):find("openrouter.ai") then
+                    if (config.endpoint or ""):find("openrouter.ai", 1, true) then
                         headers["HTTP-Referer"]      = "https://github.com/koreader/koreader-xray-plugin"
                         headers["X-Title"] = "KOReader X-Ray"
+                        headers["Accept"] = "text/event-stream"
+                        req_body.stream = true
+                        stream_format = "openai"
                     end
                     -- Per-slot "Is Reasoning Model" setting: raise token ceiling to accommodate reasoning chains
                     local is_reasoning = self.settings and self.settings[ai.provider .. "_is_reasoning"]
@@ -426,7 +479,14 @@ function AIHelper:buildComprehensiveRequest(title, author, context, prompt_overr
                 
                 body = json.encode(req_body)
             end
-            table.insert(requests, { url = url, headers = headers, body = body, provider = ai.provider, model = resolved_model or ai.model })
+            table.insert(requests, {
+                url = url,
+                headers = headers,
+                body = body,
+                provider = ai.provider,
+                model = resolved_model or ai.model,
+                stream_format = stream_format,
+            })
         end
     end
     
@@ -447,15 +507,207 @@ function AIHelper:hasApiKey()
     return false
 end
 
+local function getFFIUtil()
+    local ok, ffiutil = pcall(require, "ffi/util")
+    if not ok then
+        ok, ffiutil = pcall(require, "ffiutil")
+    end
+    return ok and ffiutil or nil
+end
+
+function AIHelper:_clearAsyncChildState(pid)
+    if self._async_child_pid == pid then
+        self._async_child_pid = nil
+        self._async_child_uses_process_group = nil
+        self._async_result_file = nil
+    end
+end
+
+function AIHelper:_isAsyncChildDone(pid)
+    local ffiutil = getFFIUtil()
+    if ffiutil and ffiutil.isSubProcessDone then
+        local ok, done = pcall(ffiutil.isSubProcessDone, pid)
+        if ok then return done == true end
+    end
+
+    if not process_ffi then return false end
+    local ok, done = pcall(function()
+        local result = process_ffi.C.waitpid(pid, nil, WNOHANG)
+        return result == pid or result == -1
+    end)
+    return ok and done == true
+end
+
+-- Reap a completed child without touching a newer request that may have
+-- replaced it.
+function AIHelper:_reapAsyncChild(pid)
+    if not pid or self._async_child_pid ~= pid then return false end
+
+    if self:_isAsyncChildDone(pid) then
+        self:_clearAsyncChildState(pid)
+        return true
+    end
+    return false
+end
+
+function AIHelper:_terminateAsyncProcess(pid, use_process_group)
+    if not process_ffi then return false end
+    local ok, termination_requested = pcall(function()
+        local group_killed = false
+        if use_process_group then
+            group_killed = process_ffi.C.kill(-pid, SIGKILL) == 0
+        end
+        local child_killed = process_ffi.C.kill(pid, SIGKILL) == 0
+        return group_killed or child_killed
+    end)
+    return ok and termination_requested == true
+end
+
+function AIHelper:_scheduleAsyncChildReap(pid)
+    self._async_children_to_reap = self._async_children_to_reap or {}
+    if self._async_children_to_reap[pid] then return true end
+    self._async_children_to_reap[pid] = true
+
+    local ok, UIManager = pcall(require, "ui/uimanager")
+    if not ok or not UIManager or not UIManager.scheduleIn then
+        self._async_children_to_reap[pid] = nil
+        return false
+    end
+
+    local attempts = 0
+    local delay = REAP_INITIAL_DELAY
+    local function stopTracking()
+        local pending = self._async_children_to_reap
+        if not pending then return end
+        pending[pid] = nil
+        if not next(pending) then
+            self._async_children_to_reap = nil
+        end
+    end
+
+    local collect
+    collect = function()
+        attempts = attempts + 1
+        if self:_isAsyncChildDone(pid) then
+            stopTracking()
+            self:log("AIHelper: Collected async child process PID " .. tostring(pid))
+        elseif attempts >= REAP_MAX_ATTEMPTS then
+            stopTracking()
+            self:log("AIHelper: Timed out waiting to collect async child PID " .. tostring(pid))
+        else
+            delay = math.min(delay * 2, REAP_MAX_DELAY)
+            UIManager:scheduleIn(delay, collect)
+        end
+    end
+    UIManager:scheduleIn(delay, collect)
+    return true
+end
+
+function AIHelper:normalizeOpenRouterStream(response_text, stream_format)
+    if stream_format ~= "openai" and stream_format ~= "anthropic" then
+        return nil, "Unsupported OpenRouter stream format"
+    end
+
+    local content = {}
+    local stream_complete = false
+    local finish_reason = "stop"
+
+    local normalized_stream = (response_text or ""):gsub("\r\n", "\n"):gsub("\r", "\n")
+    for event_block in (normalized_stream .. "\n\n"):gmatch("(.-)\n\n") do
+        local data_lines = {}
+        for line in (event_block .. "\n"):gmatch("(.-)\n") do
+            local data = line:match("^data:(.*)$")
+            if data then
+                local value = data:gsub("^ ", "")
+                table.insert(data_lines, value)
+            end
+        end
+
+        local payload = table.concat(data_lines, "\n")
+        if payload == "[DONE]" then
+            stream_complete = true
+        elseif payload ~= "" then
+            local ok, event = pcall(json.decode, payload)
+            if not ok or type(event) ~= "table" then
+                return nil, "OpenRouter returned malformed stream data"
+            end
+            if event.error then
+                local message = type(event.error) == "table" and event.error.message or event.error
+                return nil, tostring(message or "OpenRouter stream failed")
+            end
+
+            if stream_format == "openai" then
+                local choice = event.choices and event.choices[1]
+                local delta = choice and choice.delta
+                if delta and type(delta.content) == "string" then
+                    table.insert(content, delta.content)
+                end
+                if choice then
+                    if choice.finish_reason == "error" then
+                        return nil, "OpenRouter stream failed"
+                    elseif choice.finish_reason == "stop" or choice.finish_reason == "length" then
+                        finish_reason = choice.finish_reason
+                        stream_complete = true
+                    end
+                end
+            else
+                if event.type == "content_block_start"
+                    and event.content_block
+                    and type(event.content_block.text) == "string" then
+                    table.insert(content, event.content_block.text)
+                elseif event.type == "content_block_delta"
+                    and event.delta
+                    and event.delta.type == "text_delta"
+                    and type(event.delta.text) == "string" then
+                    table.insert(content, event.delta.text)
+                elseif event.type == "message_stop" then
+                    stream_complete = true
+                elseif event.type == "error" then
+                    return nil, "OpenRouter stream failed"
+                end
+            end
+        end
+    end
+
+    if not stream_complete then
+        return nil, "OpenRouter stream ended before completion"
+    end
+
+    local text = table.concat(content)
+    if text == "" then
+        return nil, "OpenRouter stream returned no text"
+    end
+
+    if stream_format == "anthropic" then
+        return json.encode({
+            content = {{ type = "text", text = text }},
+        })
+    end
+    return json.encode({
+        choices = {{
+            finish_reason = finish_reason,
+            message = { role = "assistant", content = text },
+        }},
+    })
+end
+
 -- Fork a child process to perform the HTTP request. Returns true if started.
 function AIHelper:makeRequestAsync(request_params, result_file)
-    local ok_ffi, ffiutil = pcall(require, "ffi/util")
-    if not ok_ffi then
-        ok_ffi, ffiutil = pcall(require, "ffiutil")
+    if self._async_child_pid and not self:_reapAsyncChild(self._async_child_pid) then
+        self:log("AIHelper: Cannot start async request while PID " .. tostring(self._async_child_pid) .. " is still active")
+        return nil, "error_busy", "Another AI request is already in progress. Please wait for it to finish."
     end
+
+    if result_file then
+        pcall(function() os.remove(result_file) end)
+    end
+
+    local ffiutil = getFFIUtil()
+    local ok_ffi = ffiutil ~= nil
     
     local function child_logic(pid, write_fd)
         local child_ok, child_err = pcall(function()
+            collectgarbage("collect")
             self:log("AIHelper Child: Started background process")
             local http_req = require("socket.http")
             local https_req = require("ssl.https")
@@ -488,6 +740,7 @@ function AIHelper:makeRequestAsync(request_params, result_file)
                     }
                     ok, code, response_headers, status = http_req.request(request)
                     response_text = table.concat(response_body)
+                    response_body = nil
                     code_num = tonumber(code)
 
                     if code_num == 503 and attempts < max_attempts then
@@ -506,6 +759,19 @@ function AIHelper:makeRequestAsync(request_params, result_file)
                             "AIHelper Child: Incomplete response from %s — got %d bytes, expected %d. Treating as failure.",
                             req.provider, #response_text, clen))
                         code_num = nil -- prevents falling into the code_num==200 block below
+                    end
+                end
+
+                if code_num == 200 and req.stream_format then
+                    local normalized, stream_error = self:normalizeOpenRouterStream(response_text, req.stream_format)
+                    if normalized then
+                        response_text = normalized
+                    else
+                        code = 502
+                        code_num = 502
+                        response_text = json.encode({
+                            error = { message = stream_error },
+                        })
                     end
                 end
 
@@ -563,9 +829,19 @@ function AIHelper:makeRequestAsync(request_params, result_file)
                                     end
                                 end
                             end
-                        -- ChatGPT wraps content in choices[].message.content
+                        -- ChatGPT wraps content in choices[].message.content (or delta/text)
                         elseif parsed.choices and parsed.choices[1] then
-                            local content = parsed.choices[1].message and parsed.choices[1].message.content
+                            local choice = parsed.choices[1]
+                            local content
+                            if type(choice) == "table" then
+                                if type(choice.message) == "table" and type(choice.message.content) == "string" then
+                                    content = choice.message.content
+                                elseif type(choice.delta) == "table" and type(choice.delta.content) == "string" then
+                                    content = choice.delta.content
+                                elseif type(choice.text) == "string" then
+                                    content = choice.text
+                                end
+                            end
                             if content then
                                 local inner_ok, inner = pcall(json_req.decode, content)
                                 valid_json = inner_ok and inner ~= nil
@@ -591,9 +867,16 @@ function AIHelper:makeRequestAsync(request_params, result_file)
                                 end
                             end
                         -- Anthropic wraps content in content[].text
-                        elseif parsed.content and parsed.content[1] then
-                            local content = parsed.content[1].text
+                        elseif type(parsed.content) == "table" then
+                            local content = nil
+                            for _, block in ipairs(parsed.content) do
+                                if type(block) == "table" and (block.type == "text" or (not block.type and block.text)) and type(block.text) == "string" then
+                                    content = block.text
+                                    break
+                                end
+                            end
                             if content then
+                                content = content:gsub("^%s*```%w*%s*", ""):gsub("%s*```%s*$", "")
                                 local text_to_decode = content
                                 if not content:find("^%s*{") then
                                     text_to_decode = "{" .. content
@@ -636,6 +919,8 @@ function AIHelper:makeRequestAsync(request_params, result_file)
                             f:close()
                             self:log("AIHelper Child: Result written to " .. result_file)
                             success_found = true
+                            response_text = nil
+                            collectgarbage("collect")
                             break
                         else
                             self:log("AIHelper Child: Failed to open result file " .. result_file)
@@ -652,6 +937,8 @@ function AIHelper:makeRequestAsync(request_params, result_file)
                                 f:write(response_text)
                                 f:close()
                             end
+                            response_text = nil
+                            collectgarbage("collect")
                         end
                     end
                 else
@@ -668,12 +955,16 @@ function AIHelper:makeRequestAsync(request_params, result_file)
                             f:write(response_text)
                             f:close()
                         end
+                        response_text = nil
+                        collectgarbage("collect")
                     end
                 end
             end
             socketutil_req:reset_timeout()
         end)
         
+        collectgarbage("collect")
+
         if not child_ok then
             self:log("AIHelper Child: CRITICAL ERROR: " .. tostring(child_err))
             local f = io.open(result_file, "w")
@@ -686,20 +977,16 @@ function AIHelper:makeRequestAsync(request_params, result_file)
         end
 
         -- Close write_fd if provided by runInSubProcess
-        if write_fd and write_fd > 0 then
-            pcall(function() 
-                local ffi = require("ffi")
-                ffi.cdef[[ int close(int fd); ]]
-                ffi.C.close(write_fd) 
+        if process_ffi and write_fd and write_fd > 0 then
+            pcall(function()
+                process_ffi.C.close(write_fd)
             end)
         end
 
         -- Exit child cleanly
-        local ffi_ok, ffi = pcall(require, "ffi")
-        if ffi_ok then
+        if process_ffi then
             pcall(function()
-                ffi.cdef[[ void _exit(int status); ]]
-                ffi.C._exit(0)
+                process_ffi.C._exit(0)
             end)
         end
         local posix_ok, posix = pcall(require, "posix.unistd")
@@ -717,14 +1004,14 @@ function AIHelper:makeRequestAsync(request_params, result_file)
         if pid and pid > 0 then
             self:log("AIHelper: runInSubProcess started PID " .. tostring(pid))
             -- We don't need the pipe for now as we use the result_file
-            if read_fd and read_fd > 0 then
-                pcall(function() 
-                    local ffi = require("ffi")
-                    ffi.cdef[[ int close(int fd); ]]
-                    ffi.C.close(read_fd) 
+            if process_ffi and read_fd and read_fd > 0 then
+                pcall(function()
+                    process_ffi.C.close(read_fd)
                 end)
             end
             self._async_child_pid = pid
+            self._async_child_uses_process_group = true
+            self._async_result_file = result_file
             return pid
         end
     end
@@ -738,14 +1025,10 @@ function AIHelper:makeRequestAsync(request_params, result_file)
         if not ok_posix then ok_posix, posix = pcall(require, "posix") end
         if ok_posix and posix and posix.fork then
             fork = posix.fork
-        else
-            local ok_f, ffi = pcall(require, "ffi")
-            if ok_f then
-                pcall(function()
-                    ffi.cdef[[ int fork(void); ]]
-                    fork = ffi.C.fork
-                end)
-            end
+        elseif process_ffi then
+            pcall(function()
+                fork = process_ffi.C.fork
+            end)
         end
     end
     
@@ -757,6 +1040,8 @@ function AIHelper:makeRequestAsync(request_params, result_file)
         elseif pid and pid > 0 then
             self:log("AIHelper: Manual fork started PID " .. tostring(pid))
             self._async_child_pid = pid
+            self._async_child_uses_process_group = false
+            self._async_result_file = result_file
             return pid
         end
     end
@@ -769,7 +1054,16 @@ end
 --   nil (still pending)
 --   book_data table (success)
 --   false, error_code, error_msg (failed)
-function AIHelper:checkAsyncResult(result_file)
+function AIHelper:checkAsyncResult(result_file, expected_pid)
+    if expected_pid then
+        local owns_expected_request = self._async_child_pid == expected_pid
+            and self._async_result_file == result_file
+        if not owns_expected_request then
+            self:log("AIHelper: Ignoring stale async result poll for PID " .. tostring(expected_pid))
+            return false, "error_stale", "Async result belongs to a different request"
+        end
+    end
+
     local f = io.open(result_file, "r")
     if not f then return nil end  -- still pending
 
@@ -777,13 +1071,17 @@ function AIHelper:checkAsyncResult(result_file)
     f:close()
     os.remove(result_file)
 
-    -- Reap child process to prevent zombies
-    if self._async_child_pid then
-        pcall(function()
-            local posix_sys = require("posix.sys.wait")
-            posix_sys.wait(self._async_child_pid, posix_sys.WNOHANG)
-        end)
-        self._async_child_pid = nil
+    -- Reap only the child that owns this result. A stale poll from an older
+    -- request must never clear the PID of a newer request.
+    local tracked_pid = self._async_child_pid
+    local owns_result = not self._async_result_file or self._async_result_file == result_file
+    if tracked_pid and owns_result and (not expected_pid or expected_pid == tracked_pid) then
+        if not self:_reapAsyncChild(tracked_pid) then
+            self:_clearAsyncChildState(tracked_pid)
+            if not self:_scheduleAsyncChildReap(tracked_pid) then
+                self:log("AIHelper: Could not schedule collection of completed child PID " .. tostring(tracked_pid))
+            end
+        end
     end
 
     -- Parse: first line = code, second line = provider, rest = response body
@@ -791,10 +1089,12 @@ function AIHelper:checkAsyncResult(result_file)
     if not first_newline then return false, "error_parse", "Malformed async result (empty or no newline)" end
     local code_str = content:sub(1, first_newline - 1)
     local rest = content:sub(first_newline + 1)
+    content = nil
     local second_newline = rest:find("\n")
     if not second_newline then return false, "error_parse", "Malformed async result (no provider line)" end
     local provider = rest:sub(1, second_newline - 1)
     local response_text = rest:sub(second_newline + 1)
+    rest = nil
 
     if code_str == "ERROR" then
         return false, "error_api", response_text
@@ -817,66 +1117,118 @@ function AIHelper:checkAsyncResult(result_file)
 
     -- Parse the response based on provider
     local success, data = pcall(json.decode, response_text)
-    if not success then return false, "error_parse", "JSON decode failed" end
+    response_text = nil
+    if not success or type(data) ~= "table" then return false, "error_parse", "JSON decode failed" end
 
     local ai_text = ""
     if provider == "gemini" then
-        if data.candidates and data.candidates[1] and
-           data.candidates[1].content and data.candidates[1].content.parts then
+        if type(data.candidates) == "table" and type(data.candidates[1]) == "table" and
+           type(data.candidates[1].content) == "table" and type(data.candidates[1].content.parts) == "table" then
             local parts = data.candidates[1].content.parts
             for _, p in ipairs(parts) do
-                if p.text and not p.thought then
-                    ai_text = ai_text .. p.text
+                if type(p) == "table" and p.text and not p.thought then
+                    ai_text = ai_text .. tostring(p.text)
                 end
             end
         end
     elseif provider == "claude" or self:isAnthropic(provider, self.providers[provider] and self.providers[provider].endpoint) then
-        if data.content and data.content[1] and data.content[1].text then
-            local content_text = data.content[1].text
-            if content_text:find("^%s*{") then
-                ai_text = content_text
-            else
-                ai_text = "{" .. content_text
+        if type(data.content) == "table" then
+            local content_text = nil
+            for _, block in ipairs(data.content) do
+                if type(block) == "table" and (block.type == "text" or (not block.type and block.text)) and type(block.text) == "string" then
+                    content_text = block.text
+                    break
+                end
+            end
+            if content_text then
+                content_text = content_text:gsub("^%s*```%w*%s*", ""):gsub("%s*```%s*$", "")
+                if content_text:find("^%s*{") then
+                    ai_text = content_text
+                else
+                    ai_text = "{" .. content_text
+                end
             end
         end
     else
-        if data.choices and data.choices[1] then
-            ai_text = data.choices[1].message.content
+        local choice = type(data.choices) == "table" and data.choices[1]
+        if type(choice) == "table" then
+            if type(choice.message) == "table" then
+                if type(choice.message.content) == "string" then
+                    ai_text = choice.message.content
+                elseif type(choice.message.content) == "table" then
+                    local parts = {}
+                    for _, part in ipairs(choice.message.content) do
+                        if type(part) == "table" and type(part.text) == "string" then
+                            table.insert(parts, part.text)
+                        elseif type(part) == "string" then
+                            table.insert(parts, part)
+                        end
+                    end
+                    ai_text = table.concat(parts, "")
+                end
+            elseif type(choice.delta) == "table" and type(choice.delta.content) == "string" then
+                ai_text = choice.delta.content
+            elseif type(choice.text) == "string" then
+                ai_text = choice.text
+            end
         end
     end
 
     if not ai_text or #ai_text == 0 then
-        local finish_reason = (data.candidates and data.candidates[1] and data.candidates[1].finishReason) or "unknown"
-        self:log("AIHelper: Gemini ai_text empty. finishReason=" .. finish_reason)
-        return false, "error_parse", "No text in AI response (finishReason=" .. finish_reason .. ")"
+        local finish_reason = "unknown"
+        if type(data.candidates) == "table" and type(data.candidates[1]) == "table" and data.candidates[1].finishReason then
+            finish_reason = data.candidates[1].finishReason
+        elseif type(data.choices) == "table" and type(data.choices[1]) == "table" and data.choices[1].finish_reason then
+            finish_reason = data.choices[1].finish_reason
+        elseif data.stop_reason then
+            finish_reason = data.stop_reason
+        end
+        self:log(string.format("AIHelper: %s ai_text empty. finishReason=%s", tostring(provider or "AI"), tostring(finish_reason)))
+        return false, "error_parse", "No text in AI response (finishReason=" .. tostring(finish_reason) .. ")"
     end
 
+    data = nil
     local parsed_data, parse_err = self:parseAIResponse(ai_text)
+    ai_text = nil
     if parsed_data then
+        collectgarbage("step", 100)
         return parsed_data
     else
         return false, "error_parse", tostring(parse_err)
     end
 end
 
-function AIHelper:cancelAsyncChild()
-    if self._async_child_pid then
-        self:log("AIHelper: Cancelling async child process PID " .. tostring(self._async_child_pid))
-        pcall(function()
-            local ffi = require("ffi")
-            ffi.cdef[[
-                int kill(int pid, int sig);
-                int waitpid(int pid, int *status, int options);
-            ]]
-            ffi.C.kill(self._async_child_pid, 9) -- SIGKILL
-            ffi.C.waitpid(self._async_child_pid, nil, 1) -- WNOHANG = 1
-        end)
-        pcall(function()
-            local posix_sys = require("posix.sys.wait")
-            posix_sys.wait(self._async_child_pid, posix_sys.WNOHANG)
-        end)
-        self._async_child_pid = nil
+function AIHelper:cancelAsyncChild(expected_pid)
+    local pid = self._async_child_pid
+    if not pid then return false end
+    if expected_pid and expected_pid ~= pid then
+        self:log("AIHelper: Refusing to cancel stale PID " .. tostring(expected_pid) .. "; active PID is " .. tostring(pid))
+        return false
     end
+
+    self:log("AIHelper: Cancelling async child process PID " .. tostring(pid))
+    local result_file = self._async_result_file
+    -- Signal the process group without first calling a helper that may reap
+    -- the child. Also signal the PID in case cancellation happens before the
+    -- child creates its process group.
+    local termination_requested = self:_terminateAsyncProcess(
+        pid,
+        self._async_child_uses_process_group
+    )
+
+    if not termination_requested and not self:_reapAsyncChild(pid) then
+        self:log("AIHelper: Failed to terminate async child PID " .. tostring(pid))
+        return false
+    end
+
+    self:_clearAsyncChildState(pid)
+    if result_file then
+        pcall(function() os.remove(result_file) end)
+    end
+    if not self:_isAsyncChildDone(pid) and not self:_scheduleAsyncChildReap(pid) then
+        self:log("AIHelper: Could not schedule collection of cancelled child PID " .. tostring(pid))
+    end
+    return true
 end
 
 function AIHelper:init(path)
@@ -1075,7 +1427,7 @@ function AIHelper:loadConfig()
         "gemini_primary_model", "gemini_secondary_model", "chatgpt_model", "default_provider"
     }
 
-    -- 1. Restore missing / empty keys in config file if present in persistent stored config
+    -- 1. Restore missing / empty keys in config file if present in persistent stored config (e.g. after plugin update)
     for _, k in ipairs(tracked_keys) do
         local stored_val = stored_config[k]
         local current_val = config[k]
@@ -1212,9 +1564,10 @@ function AIHelper:loadSettings()
         migrated = true
     end
     
-    -- Migrate legacy DeepSeek model names to v4 API names (deprecated 2026-07-24)
+    -- Migrate legacy DeepSeek model names to active API names
     local deepseek_model_map = {
-        ["deepseek-chat"]     = "deepseek-v4-flash",
+        ["deepseek-chat"]     = "deepseek-flash",
+        ["deepseek-v4-flash"] = "deepseek-flash",
         ["deepseek-reasoner"] = "deepseek-v4-pro",
     }
     local function migrate_deepseek_model(ai_slot)
@@ -1229,6 +1582,87 @@ function AIHelper:loadSettings()
     end
     migrate_deepseek_model("primary_ai")
     migrate_deepseek_model("secondary_ai")
+
+    -- Migrate legacy / shut down Gemini model names to modern active equivalents
+    local gemini_model_map = {
+        -- 2.0 shut down models (shut down June 1, 2026 / Dec 2025)
+        ["gemini-2.0-flash"]                    = "gemini-3.8-flash",
+        ["gemini-2.0-flash-001"]                = "gemini-3.8-flash",
+        ["gemini-2.0-flash-lite"]               = "gemini-3.5-flash-lite",
+        ["gemini-2.0-flash-lite-001"]           = "gemini-3.5-flash-lite",
+        ["gemini-2.0-flash-lite-preview"]       = "gemini-3.5-flash-lite",
+        ["gemini-2.0-flash-lite-preview-02-05"] = "gemini-3.5-flash-lite",
+        -- 3.x preview / deprecated models
+        ["gemini-3.7-flash"]                    = "gemini-3.8-flash",
+        ["gemini-3.5-flash"]                    = "gemini-3.8-flash",
+        ["gemini-3.1-flash-lite"]               = "gemini-3.5-flash-lite",
+        ["gemini-3.1-flash-lite-preview"]       = "gemini-3.5-flash-lite",
+        ["gemini-3-flash-preview"]              = "gemini-3.8-flash",
+        ["gemini-3-pro-preview"]                = "gemini-3.1-pro-preview",
+        -- 2.5 models / previews
+        ["gemini-2.5-flash"]                    = "gemini-3.8-flash",
+        ["gemini-2.5-flash-lite"]               = "gemini-3.5-flash-lite",
+        ["gemini-2.5-flash-preview-05-20"]      = "gemini-3.8-flash",
+        ["gemini-2.5-flash-preview-09-25"]      = "gemini-3.8-flash",
+        ["gemini-2.5-flash-lite-preview-09-2025"] = "gemini-3.5-flash-lite",
+        ["gemini-2.5-pro-preview-03-25"]        = "gemini-3.1-pro-preview",
+        ["gemini-2.5-pro-preview-05-06"]        = "gemini-3.1-pro-preview",
+        ["gemini-2.5-pro-preview-06-05"]        = "gemini-3.1-pro-preview",
+        -- Legacy 1.5/1.0 models
+        ["gemini-1.5-flash"]                    = "gemini-3.8-flash",
+        ["gemini-1.5-flash-latest"]             = "gemini-3.8-flash",
+        ["gemini-1.5-pro"]                      = "gemini-2.5-pro",
+        ["gemini-1.5-pro-latest"]               = "gemini-2.5-pro",
+        ["gemini-1.0-pro"]                      = "gemini-3.8-flash",
+    }
+    local function migrate_gemini_model(ai_slot)
+        if type(settings[ai_slot]) == "table" and settings[ai_slot].provider == "gemini" then
+            local old = settings[ai_slot].model
+            if old and gemini_model_map[old] then
+                self:log(string.format("AIHelper: Migrating Gemini model '%s' -> '%s' in %s", old, gemini_model_map[old], ai_slot))
+                settings[ai_slot].model = gemini_model_map[old]
+                migrated = true
+            end
+        end
+    end
+    migrate_gemini_model("primary_ai")
+    migrate_gemini_model("secondary_ai")
+    if settings.gemini_primary_model and gemini_model_map[settings.gemini_primary_model] then
+        settings.gemini_primary_model = gemini_model_map[settings.gemini_primary_model]
+        migrated = true
+    end
+    if settings.gemini_secondary_model and gemini_model_map[settings.gemini_secondary_model] then
+        settings.gemini_secondary_model = gemini_model_map[settings.gemini_secondary_model]
+        migrated = true
+    end
+
+    -- Migrate retired Claude model names to modern active equivalents
+    local claude_model_map = {
+        ["claude-sonnet-5.5"]        = "claude-sonnet-5-5",
+        ["claude-3-7-sonnet-latest"] = "claude-sonnet-5",
+        ["claude-3-7-sonnet"]        = "claude-sonnet-5",
+        ["claude-3.7-sonnet"]        = "claude-sonnet-5",
+        ["claude-3-5-haiku-20241022"]= "claude-haiku-4-5",
+        ["claude-3-5-haiku-latest"]  = "claude-haiku-4-5",
+        ["claude-3-5-haiku"]         = "claude-haiku-4-5",
+        ["claude-3-haiku-20240307"]  = "claude-haiku-4-5",
+    }
+    local function migrate_claude_model(ai_slot)
+        if type(settings[ai_slot]) == "table" and settings[ai_slot].provider == "claude" then
+            local old = settings[ai_slot].model
+            if old and claude_model_map[old] then
+                self:log(string.format("AIHelper: Migrating Claude model '%s' -> '%s' in %s", old, claude_model_map[old], ai_slot))
+                settings[ai_slot].model = claude_model_map[old]
+                migrated = true
+            end
+        end
+    end
+    migrate_claude_model("primary_ai")
+    migrate_claude_model("secondary_ai")
+    if settings.claude_model and claude_model_map[settings.claude_model] then
+        settings.claude_model = claude_model_map[settings.claude_model]
+        migrated = true
+    end
 
     -- One-time migration to set the new UI defaults: footnote style for in-text, classic style for menu
     if settings.ui_defaults_migrated_v2 == nil then
@@ -1268,7 +1702,7 @@ function AIHelper:loadSettings()
             end
             
             -- Only auto-set if it's one of our supported languages
-            local supported = { en=1, de=1, fr=1, ru=1, zh_CN=1, ja=1, tr=1, pt_br=1, es=1, uk=1, hu=1, nl=1, pl=1, id=1, ar=1, it=1, sr=1 }
+            local supported = { en=1, de=1, fr=1, ru=1, zh_CN=1, ja=1, tr=1, pt_br=1, es=1, uk=1, hu=1, nl=1, pl=1, id=1, ar=1, it=1, sr=1, sk=1, cs=1 }
             if supported[lang] then
                 settings.language = lang
                 migrated = true
@@ -1606,17 +2040,31 @@ function AIHelper:createPrompt(title, author, context, section_name, targeted_wo
     elseif section_name == "series_detect" then
         success, final_prompt = pcall(string.format, template, enhanced_title, enhanced_author)
     elseif section_name == "prior_book_list" then
+        -- Series indices may be fractional (e.g. 2.5), which %d would truncate,
+        -- so the index placeholders are filled as strings.
         local idx = context and context.index or 1
-        success, final_prompt = pcall(string.format, template, context.series_name or "Unknown", idx, enhanced_title, enhanced_author, idx - 1)
+        local is_fractional = (idx ~= math.floor(idx)) or (context and context.has_fractional == true)
+        local last_whole = math.ceil(idx) - 1
+        success, final_prompt = pcall(string.format, template:gsub("%%d", "%%s"), context.series_name or "Unknown", formatSeriesIndex(idx), enhanced_title, enhanced_author, formatSeriesIndex(last_whole))
+        if is_fractional then
+            extra_context = extra_context .. "\n\nNOTE: This series numbers some entries with decimals (e.g. 1.5 or 2.5 for a novella or split volume). The current book is index " .. formatSeriesIndex(idx) .. ". List EVERY entry whose index is lower than " .. formatSeriesIndex(idx) .. ", including decimal-numbered ones, and give each entry's exact index as the series numbers it."
+        end
     elseif section_name == "series_book_summary" then
         local idx = context and context.index or 1
-        success, final_prompt = pcall(string.format, template, enhanced_title, enhanced_author, idx, context.series_name or "Unknown")
+        success, final_prompt = pcall(string.format, template:gsub("%%d", "%%s"), enhanced_title, enhanced_author, formatSeriesIndex(idx), context.series_name or "Unknown", formatSeriesIndex(idx))
+    elseif section_name == "local_timeline_summary" then
+        local idx = context and context.index or 1
+        local events_text = context and context.events_text or ""
+        success, final_prompt = pcall(string.format, template:gsub("%%d", "%%s"), enhanced_title, enhanced_author, formatSeriesIndex(idx), context.series_name or "Unknown", events_text)
     else
         success, final_prompt = pcall(string.format, template, enhanced_title, enhanced_author, p, p, p, p, p, p, p, p, p, p, p, p, p, p, p, p, p, p, p, p)
     end
 
     if section_name == "comprehensive_xray" or section_name == "more_terms" then
         extra_context = extra_context .. "\n- For each term, provide up to 3 alternative names, acronyms, or synonyms in an 'aliases' array. CRITICAL: These aliases MUST be variations or names that actually appear in the provided book text; do not hallucinate external synonyms."
+    elseif section_name == "series_book_summary" then
+        local idx = context and context.index or 1
+        extra_context = extra_context .. "\n\nCRITICAL ANTI-SPOILER SAFEGUARD:\n- Your knowledge cutoff is strictly the FINAL PAGE of Book Index " .. tostring(idx) .. ".\n- NEVER reveal, hint at, foreshadow, or reference events, deaths, survival, true identities, alter egos, secret parentage, reborn forms, or transformations from subsequent books in this series."
     end
     if not success then final_prompt = string.format("Extract %s data.", section_name) end
     if #extra_context > 0 then final_prompt = final_prompt .. extra_context end
@@ -1730,8 +2178,16 @@ function AIHelper:getMoreCharacters(title, author, provider_name, context)
     return self:getBookDataSection(title, author, provider_name, context, "more_characters")
 end
 
+function AIHelper:fetchMoreCharacters(title, author, provider_name, context)
+    return self:getMoreCharacters(title, author, provider_name, context)
+end
+
 function AIHelper:getMoreTerms(title, author, provider_name, context)
     return self:getBookDataSection(title, author, provider_name, context, "more_terms")
+end
+
+function AIHelper:fetchMoreTerms(title, author, provider_name, context)
+    return self:getMoreTerms(title, author, provider_name, context)
 end
 
 function AIHelper:startAIRequest(title, author, context, section_name, targeted_word)
@@ -1741,7 +2197,10 @@ function AIHelper:startAIRequest(title, author, context, section_name, targeted_
     
     local unique_id = tostring(os.time()) .. "_" .. tostring(math.random(1000, 9999))
     local result_file = self.path .. "/tmp_ai_res_" .. unique_id .. ".json"
-    local pid = self:makeRequestAsync(requests, result_file)
+    local pid, err_code, err_msg = self:makeRequestAsync(requests, result_file)
+    if not pid then
+        return nil, err_code or "error_start", err_msg or "Failed to start background process"
+    end
     return pid, result_file
 end
 
@@ -1777,21 +2236,13 @@ function AIHelper:mergeDescriptionsWithAI(primary_desc, secondary_desc)
 end
 
 function AIHelper:callClaude(prompt, config, current_model)
-    local model = current_model or "claude-3-7-sonnet-latest"
+    local model = current_model or "claude-sonnet-5"
     self:log("AIHelper: Starting Anthropic Claude request for model: " .. model)
     
     local system_instruction_text = (self.prompts and self.prompts.system_instruction or "Return valid JSON ONLY.") .. " You MUST output strictly valid JSON, starting with '{'."
     
-    local req_body = {
-        model = model,
-        max_tokens = 8192,
-        system = system_instruction_text,
-        messages = {
-            { role = "user", content = prompt },
-            { role = "assistant", content = "{" }
-        }
-    }
-    
+    local is_thinking = false
+    local thinking_budget = nil
     -- Support thinking config for Claude models if enabled/supported
     if model:find("sonnet") or model:find("opus") or model:find("haiku") then
         local current_effort = self.settings and self.settings.reasoning_effort
@@ -1800,12 +2251,30 @@ function AIHelper:callClaude(prompt, config, current_model)
             local budget = effort_map[current_effort] or 4096
             if model:find("haiku") and budget > 2000 then
                 budget = 2000
-                req_body.max_tokens = 8192
-            else
-                req_body.max_tokens = budget + 8000
             end
-            req_body.thinking = { type = "enabled", budget_tokens = budget }
+            thinking_budget = budget
+            is_thinking = true
         end
+    end
+
+    local claude_messages = {
+        { role = "user", content = prompt }
+    }
+
+    local req_body = {
+        model = model,
+        max_tokens = 8192,
+        system = system_instruction_text,
+        messages = claude_messages
+    }
+
+    if is_thinking then
+        if model:find("haiku") then
+            req_body.max_tokens = 8192
+        else
+            req_body.max_tokens = thinking_budget + 8000
+        end
+        req_body.thinking = { type = "enabled", budget_tokens = thinking_budget }
     end
     
     local provider_id = nil
@@ -1854,17 +2323,26 @@ function AIHelper:callClaude(prompt, config, current_model)
     
     if code_num == 200 and response_text then
         local success, data = pcall(json.decode, response_text)
-        if success and data.content and data.content[1] and data.content[1].text then
-            local content_text = data.content[1].text
-            local text_content = content_text
-            if not content_text:find("^%s*{") then
-                text_content = "{" .. content_text
+        if success and type(data.content) == "table" then
+            local content_text = nil
+            for _, block in ipairs(data.content) do
+                if type(block) == "table" and (block.type == "text" or (not block.type and block.text)) and type(block.text) == "string" then
+                    content_text = block.text
+                    break
+                end
             end
-            local parsed_data, err = self:parseAIResponse(text_content)
-            if parsed_data then
-                return parsed_data
+            if content_text then
+                content_text = content_text:gsub("^%s*```%w*%s*", ""):gsub("%s*```%s*$", "")
+                local text_content = content_text
+                if not content_text:find("^%s*{") then
+                    text_content = "{" .. content_text
+                end
+                local parsed_data, err = self:parseAIResponse(text_content)
+                if parsed_data then
+                    return parsed_data
+                end
+                self:log("AIHelper: Anthropic parse failed: " .. tostring(err))
             end
-            self:log("AIHelper: Anthropic parse failed: " .. tostring(err))
         end
     else
         local error_detail = "HTTP " .. tostring(code_num or code or "Unknown")
@@ -1951,7 +2429,7 @@ function AIHelper:callChatGPT(prompt, config, current_model)
 
     self:log("AIHelper: ChatGPT Prompt prepared")
     local system_instruction_text = self.prompts and self.prompts.system_instruction or "Return valid JSON ONLY."
-    local is_openai_reasoning = (model:find("^gpt%-5") or model:find("^o[13]"))
+    local is_openai_reasoning = is_openai_reasoning_model(model)
     if is_openai_reasoning then
         system_instruction_text = system_instruction_text .. " You MUST output strictly valid JSON, starting with '{'."
     else
@@ -1985,7 +2463,7 @@ function AIHelper:callChatGPT(prompt, config, current_model)
     -- When reasoning is active, drop response_format and rely on the system prompt's JSON instruction.
     -- Also raise max_completion_tokens: GPT-5 supports 128k output; at xhigh OpenAI recommends ~25k buffer,
     -- so 65k is a safe ceiling that leaves ample room for both reasoning and the X-Ray JSON.
-    if self.settings.reasoning_effort and (model:find("^gpt%-5") or model:find("^o[13]")) then
+    if self.settings.reasoning_effort and is_openai_reasoning then
         local effort = self.settings.reasoning_effort
         request_payload.reasoning_effort = effort
         request_payload.response_format = nil  -- incompatible with reasoning_effort
@@ -2012,19 +2490,34 @@ function AIHelper:callChatGPT(prompt, config, current_model)
     
     if code_num == 200 and response_text then 
         local success, data = pcall(json.decode, response_text)
-        if success and data.choices and data.choices[1] then
-            local message = data.choices[1].message
-            local content = message.content
-            local reasoning = message.reasoning_content
-            
-            local parsed_data, err = self:parseAIResponse(content)
-            if parsed_data then 
-                if reasoning then
-                    parsed_data.ai_reasoning = reasoning
+        if success and type(data) == "table" and type(data.choices) == "table" and data.choices[1] then
+            local choice = data.choices[1]
+            local message = type(choice) == "table" and choice.message
+            local content
+            local reasoning
+            if type(message) == "table" then
+                content = type(message.content) == "string" and message.content
+                reasoning = message.reasoning_content
+            elseif type(choice) == "table" then
+                if type(choice.delta) == "table" and type(choice.delta.content) == "string" then
+                    content = choice.delta.content
+                elseif type(choice.text) == "string" then
+                    content = choice.text
                 end
-                return parsed_data 
             end
-            self:log("AIHelper: ChatGPT parse failed: " .. tostring(err))
+            
+            if content then
+                local parsed_data, err = self:parseAIResponse(content)
+                if parsed_data then 
+                    if reasoning then
+                        parsed_data.ai_reasoning = reasoning
+                    end
+                    return parsed_data 
+                end
+                self:log("AIHelper: ChatGPT parse failed: " .. tostring(err))
+            else
+                self:log("AIHelper: ChatGPT response has no content")
+            end
         end
     else
         local error_detail = "HTTP " .. tostring(code_num or code or "Unknown")
@@ -2232,7 +2725,7 @@ function AIHelper:setUnifiedModel(type, provider, model)
     return true
 end
 
-function AIHelper:findDuplicates(title, author, entities, entity_type_label, reading_percent)
+function AIHelper:findDuplicates(title, author, entities, entity_type_label, reading_percent, book_text)
     if not self.prompts then self:loadLanguage() end
     local template = self.prompts.find_duplicates
     if not template then return nil, "no_prompt", "find_duplicates prompt missing" end
@@ -2261,6 +2754,10 @@ function AIHelper:findDuplicates(title, author, entities, entity_type_label, rea
     )
     prompt = self:sanitize_utf8(prompt)
 
+    if book_text and #book_text > 0 then
+        prompt = prompt .. "\n\nBOOK TEXT (READ SO FAR — use this to judge what the reader knows):\n" .. book_text
+    end
+
     local result, err_code, err_msg = self:executeUnifiedRequest(prompt)
     if result and type(result.duplicate_pairs) == "table" then
         return result.duplicate_pairs
@@ -2268,7 +2765,7 @@ function AIHelper:findDuplicates(title, author, entities, entity_type_label, rea
     return nil, err_code or "error_parse", err_msg or "No duplicate_pairs in response"
 end
 
-function AIHelper:findDuplicatesAsync(title, author, entities, entity_type_label, reading_percent, result_file)
+function AIHelper:findDuplicatesAsync(title, author, entities, entity_type_label, reading_percent, result_file, book_text)
     if not self.prompts then self:loadLanguage() end
     local template = self.prompts.find_duplicates
     if not template then return nil, "no_prompt", "find_duplicates prompt missing" end
@@ -2295,6 +2792,10 @@ function AIHelper:findDuplicatesAsync(title, author, entities, entity_type_label
     )
     prompt = self:sanitize_utf8(prompt)
 
+    if book_text and #book_text > 0 then
+        prompt = prompt .. "\n\nBOOK TEXT (READ SO FAR — use this to judge what the reader knows):\n" .. book_text
+    end
+
     local requests, error_code, error_msg = self:buildComprehensiveRequest(nil, nil, nil, prompt)
     if not requests then return nil, error_code or "error_build", error_msg or "Failed to build request" end
 
@@ -2320,6 +2821,373 @@ function AIHelper:detectBookTypeAsync(title, author, series, description, result
 
     local pid = self:makeRequestAsync(requests, result_file)
     return pid
+end
+
+function AIHelper:buildChapterDeltaPrompt(title, author, chapter_title, manifest_text, chapter_text)
+    if not self.prompts then self:loadLanguage() end
+    local template = self.prompts and self.prompts.chapter_delta
+    if not template then
+        local en_prompts = require(plugin_path .. "prompts/en")
+        template = en_prompts and en_prompts.chapter_delta
+    end
+    if not template then
+        return nil, "no_prompt", "chapter_delta prompt missing"
+    end
+
+    local prompt = string.format(template,
+        title or "Unknown",
+        author or "Unknown",
+        chapter_title or "Current Chapter",
+        manifest_text or "None",
+        chapter_title or "Current Chapter",
+        chapter_text or ""
+    )
+    return self:sanitize_utf8(prompt)
+end
+
+function AIHelper:buildBatchChapterDeltaPrompt(title, author, batch_chapters, manifest_text)
+    if not self.prompts then self:loadLanguage() end
+    local template = self.prompts and self.prompts.batch_chapter_delta
+    if not template then
+        local en_prompts = require(plugin_path .. "prompts/en")
+        template = en_prompts and en_prompts.batch_chapter_delta
+    end
+    if not template then
+        return nil, "no_prompt", "batch_chapter_delta prompt missing"
+    end
+
+    batch_chapters = batch_chapters or {}
+    local summary_parts = {}
+    local text_blocks = {}
+    for _, ch in ipairs(batch_chapters) do
+        local ch_idx = ch.toc_index or ch.chapter_index or 1
+        local ch_title = ch.title or ("Chapter " .. tostring(ch_idx))
+        table.insert(summary_parts, string.format("[%d] %s", ch_idx, ch_title))
+        local block = string.format("=== CHAPTER %d: %s ===\n%s", ch_idx, ch_title, ch.text or "")
+        table.insert(text_blocks, block)
+    end
+
+    local chapters_summary = table.concat(summary_parts, ", ")
+    local combined_texts = table.concat(text_blocks, "\n\n")
+
+    local prompt = string.format(template,
+        title or "Unknown",
+        author or "Unknown",
+        chapters_summary ~= "" and chapters_summary or "None",
+        manifest_text or "None",
+        combined_texts
+    )
+    return self:sanitize_utf8(prompt)
+end
+
+-- Import API keys from a plain text file (e.g. xray_key.txt at storage root or settings dir)
+function AIHelper:importFromTextFile(interactive)
+    local ok_ds, DataStorage = pcall(require, "datastorage")
+    local Utils = require(plugin_path .. "xray_utils")
+    
+    local candidate_paths = {
+        "/mnt/onboard/xray_key.txt",
+        "/mnt/us/xray_key.txt",
+        "/sdcard/xray_key.txt",
+    }
+    if ok_ds and DataStorage and DataStorage.getDataDir then
+        table.insert(candidate_paths, DataStorage:getDataDir() .. "/xray_key.txt")
+    end
+    if ok_ds and DataStorage and DataStorage.getSettingsDir then
+        table.insert(candidate_paths, DataStorage:getSettingsDir() .. "/xray_key.txt")
+        table.insert(candidate_paths, DataStorage:getSettingsDir() .. "/xray/xray_key.txt")
+    end
+    table.insert(candidate_paths, self.path .. "/xray_key.txt")
+    
+    local found_file = nil
+    local file_content = nil
+    for _, p in ipairs(candidate_paths) do
+        local f = io.open(p, "r")
+        if f then
+            file_content = f:read("*a")
+            f:close()
+            if file_content and #file_content > 0 then
+                found_file = p
+                break
+            end
+        end
+    end
+
+    if not found_file or not file_content or #file_content == 0 then
+        return false, 0, nil
+    end
+
+    local imported_keys = {}
+    local custom_params = {}
+    
+    for line in file_content:gmatch("[^\r\n]+") do
+        local clean = line:match("^%s*(.-)%s*$")
+        if #clean > 0 and not clean:match("^[#%-%/]") then
+            local k, v = clean:match("^([%w_]+)%s*[:=]%s*(.+)$")
+            if k and v then
+                k = k:lower():match("^%s*(.-)%s*$")
+                v = v:match("^%s*(.-)%s*$")
+                v = v:match('^["\']?(.-)["\']?$')
+                if #v > 0 then
+                    if k == "gemini" or k == "gemini_api_key" or k == "google" then
+                        imported_keys.gemini = v
+                    elseif k == "chatgpt" or k == "chatgpt_api_key" or k == "openai" then
+                        imported_keys.chatgpt = v
+                    elseif k == "deepseek" or k == "deepseek_api_key" then
+                        imported_keys.deepseek = v
+                    elseif k == "claude" or k == "claude_api_key" or k == "anthropic" then
+                        imported_keys.claude = v
+                    elseif k == "custom1" or k == "custom1_api_key" or k == "openrouter" then
+                        imported_keys.custom1 = v
+                    elseif k == "custom1_endpoint" then
+                        custom_params.custom1_endpoint = v
+                    elseif k == "custom1_model" then
+                        custom_params.custom1_model = v
+                    elseif k == "custom2" or k == "custom2_api_key" then
+                        imported_keys.custom2 = v
+                    elseif k == "custom2_endpoint" then
+                        custom_params.custom2_endpoint = v
+                    elseif k == "custom2_model" then
+                        custom_params.custom2_model = v
+                    end
+                end
+            else
+                local provider, key = Utils:detectProviderFromKey(clean)
+                if provider and key then
+                    imported_keys[provider] = key
+                elseif #clean >= 15 then
+                    local fallback_p = self.default_provider or "gemini"
+                    imported_keys[fallback_p] = clean:match('^["\']?(.-)["\']?$')
+                end
+            end
+        end
+    end
+
+    local count = 0
+    for prov, key in pairs(imported_keys) do
+        self:setAPIKey(prov, key)
+        self:updateConfigKey(prov .. "_api_key", key)
+        count = count + 1
+    end
+    for param, val in pairs(custom_params) do
+        local slot = param:match("^(custom%d)")
+        if slot and self.providers[slot] then
+            if param:find("endpoint") then
+                self.providers[slot].endpoint = val
+                self:updateConfigKey(param, val)
+            elseif param:find("model") then
+                self.providers[slot].model = val
+                self:updateConfigKey(param, val)
+            end
+        end
+    end
+
+    if count > 0 then
+        pcall(os.rename, found_file, found_file .. ".imported")
+        return true, count, found_file
+    end
+
+    return false, 0, found_file
+end
+
+-- Validate a single provider key with a lightweight ping
+function AIHelper:validateProviderKey(provider_id)
+    if not self.providers or not self.providers[provider_id] then
+        return { ok = false, error = "Provider not found" }
+    end
+    local prov = self.providers[provider_id]
+    local key = prov.api_key or ""
+    if #key == 0 then
+        return { ok = false, not_configured = true, error = "No key configured" }
+    end
+
+    local start_time = os.time()
+    local socket_time = socket and socket.gettime and socket.gettime()
+    local url, headers, request_body
+
+    if provider_id == "gemini" then
+        local model = (self.settings and self.settings.gemini_primary_model)
+            or (self.settings and self.settings.primary_ai and self.settings.primary_ai.provider == "gemini" and self.settings.primary_ai.model)
+            or prov.primary_model
+            or DEFAULT_AI.primary.model
+        if model == "gemini-2.5-flash" or model == "gemini-2.5-flash-lite" or model == "gemini-3.5-flash" then
+            model = "gemini-3.8-flash"
+        end
+        url = "https://generativelanguage.googleapis.com/v1beta/models/" .. model .. ":generateContent"
+        headers = { ["Content-Type"] = "application/json", ["x-goog-api-key"] = key }
+        request_body = json.encode({
+            contents = {{ parts = {{ text = "ping" }} }},
+            generationConfig = { maxOutputTokens = 5 }
+        })
+    elseif provider_id == "claude" then
+        local model = (self.settings and self.settings.claude_model)
+            or (self.settings and self.settings.primary_ai and self.settings.primary_ai.provider == "claude" and self.settings.primary_ai.model)
+            or (self.settings and self.settings.secondary_ai and self.settings.secondary_ai.provider == "claude" and self.settings.secondary_ai.model)
+            or prov.model
+            or "claude-haiku-4-5"
+        if model == "claude-3-5-haiku-20241022" or model == "claude-3-5-haiku-latest" or model == "claude-3-5-haiku" or model == "claude-3-haiku-20240307" then
+            model = "claude-haiku-4-5"
+        elseif model == "claude-3-7-sonnet-latest" or model == "claude-3-7-sonnet" or model == "claude-3.7-sonnet" then
+            model = "claude-sonnet-5"
+        end
+        url = prov.endpoint or "https://api.anthropic.com/v1/messages"
+        headers = {
+            ["Content-Type"] = "application/json",
+            ["x-api-key"] = key,
+            ["anthropic-version"] = "2023-06-01"
+        }
+        request_body = json.encode({
+            model = model,
+            max_tokens = 5,
+            messages = {{ role = "user", content = "ping" }}
+        })
+    else
+        -- OpenAI, DeepSeek, Custom slots
+        url = prov.endpoint or "https://api.openai.com/v1/chat/completions"
+        headers = {
+            ["Content-Type"] = "application/json",
+            ["Authorization"] = "Bearer " .. key
+        }
+        if (url:find("openrouter.ai")) then
+            headers["HTTP-Referer"] = "https://github.com/koreader/koreader-xray-plugin"
+            headers["X-Title"] = "KOReader X-Ray"
+        end
+        local model = prov.model or (provider_id == "deepseek" and "deepseek-flash" or "gpt-4o-mini")
+        request_body = json.encode({
+            model = model,
+            max_tokens = 5,
+            messages = {{ role = "user", content = "ping" }}
+        })
+    end
+
+    local ok, code, response_text, status = self:makeRequest(url, headers, request_body, 10, 15)
+    local end_time = socket and socket.gettime and socket.gettime()
+    local latency_ms = socket_time and math.floor((end_time - socket_time) * 1000) or 0
+
+    local code_num = tonumber(code)
+    if code_num and code_num >= 200 and code_num < 300 then
+        return { ok = true, latency_ms = latency_ms }
+    else
+        local err_msg = "HTTP " .. tostring(code or "Error")
+        if response_text then
+            local s, err_data = pcall(json.decode, response_text)
+            if s and err_data then
+                if err_data.error and type(err_data.error) == "table" and err_data.error.message then
+                    err_msg = err_data.error.message
+                elseif err_data.error and type(err_data.error) == "string" then
+                    err_msg = err_data.error
+                end
+            end
+        end
+        return { ok = false, error = err_msg, code = code_num }
+    end
+end
+
+-- Validate all configured provider keys and return summary
+function AIHelper:validateAllConfiguredKeys()
+    local results = {}
+    local provider_ids = { "gemini", "chatgpt", "deepseek", "claude", "custom1", "custom2" }
+    for _, id in ipairs(provider_ids) do
+        local prov = self.providers and self.providers[id]
+        if prov and prov.api_key and #prov.api_key > 0 then
+            results[id] = self:validateProviderKey(id)
+        else
+            results[id] = { not_configured = true }
+        end
+    end
+    return results
+end
+
+function AIHelper:clearAllAPIKeys()
+    local updates = {
+        gemini_api_key = "",
+        gemini_use_ui_key = false,
+        chatgpt_api_key = "",
+        chatgpt_use_ui_key = false,
+        deepseek_api_key = "",
+        deepseek_use_ui_key = false,
+        claude_api_key = "",
+        claude_use_ui_key = false,
+        custom1_api_key = "",
+        custom1_use_ui_key = false,
+        custom1_endpoint = "",
+        custom1_model = "",
+        custom1_is_reasoning = false,
+        custom2_api_key = "",
+        custom2_use_ui_key = false,
+        custom2_endpoint = "",
+        custom2_model = "",
+        custom2_is_reasoning = false,
+        welcome_wizard_dismissed = false,
+    }
+    -- 1. Wipe UI settings
+    self:saveSettings(updates)
+
+    -- 2. Wipe persistent config backup store
+    self:saveStoredConfig({})
+
+    -- 3. Wipe xray_config.lua file
+    local empty_config = {
+        gemini_api_key = "",
+        chatgpt_api_key = "",
+        deepseek_api_key = "",
+        claude_api_key = "",
+        custom1_api_key = "",
+        custom1_endpoint = "",
+        custom1_model = "",
+        custom1_format = "",
+        custom2_api_key = "",
+        custom2_endpoint = "",
+        custom2_model = "",
+        custom2_format = "",
+    }
+    self:writeConfigToFile(empty_config)
+
+    -- 4. Reinitialize in-memory state
+    self:init(self.path)
+    return true
+end
+
+function AIHelper:clearProviderKey(provider_id)
+    if not provider_id then return false end
+    local updates = {
+        [provider_id .. "_api_key"] = "",
+        [provider_id .. "_use_ui_key"] = false,
+    }
+    if provider_id:find("custom") then
+        updates[provider_id .. "_endpoint"] = ""
+        updates[provider_id .. "_model"] = ""
+        updates[provider_id .. "_is_reasoning"] = false
+    end
+    -- 1. Wipe UI settings for provider
+    self:saveSettings(updates)
+
+    -- 2. Wipe provider key from persistent stored config backup
+    local stored = self:loadStoredConfig()
+    stored[provider_id .. "_api_key"] = ""
+    if provider_id:find("custom") then
+        stored[provider_id .. "_endpoint"] = ""
+        stored[provider_id .. "_model"] = ""
+        stored[provider_id .. "_format"] = ""
+    end
+    self:saveStoredConfig(stored)
+
+    -- 3. Wipe provider key from xray_config.lua
+    local config_file = self.path .. "/xray_config.lua"
+    local ok, config = pcall(dofile, config_file)
+    if ok and type(config) == "table" then
+        config[provider_id .. "_api_key"] = ""
+        if provider_id:find("custom") then
+            config[provider_id .. "_endpoint"] = ""
+            config[provider_id .. "_model"] = ""
+            config[provider_id .. "_format"] = ""
+        end
+        self:writeConfigToFile(config)
+    end
+
+    -- 4. Reinitialize in-memory state
+    self:init(self.path)
+    return true
 end
 
 return AIHelper

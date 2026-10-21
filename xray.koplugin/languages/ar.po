@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"Language-Team: Ar\n"
+"Language-Team: Arabic\n"
 "Language: ar\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
@@ -105,7 +105,7 @@ msgstr "متباعد: تحقق كل 30 دقيقة كحد أقصى"
 msgid "auto_update_ultra"
 msgstr "فائق: تحقق كل %d صفحة"
 
-# en-hash: 0557fa923dcee4d0f86b1409f5c2167f
+# en-hash: a9d418644a14acc5d9622ca060895802
 msgid "back_to_reading"
 msgstr "العودة إلى القراءة"
 
@@ -161,6 +161,18 @@ msgstr "خيال"
 msgid "book_type_nonfiction"
 msgstr "غير خيالي"
 
+# en-hash: 7deeb207a3f824e059410b7f6f118e60
+msgid "btn_clear_key"
+msgstr "مسح المفتاح"
+
+# en-hash: 9cf1692949f390c46b8cfb9d074674b2
+msgid "btn_clear_keys"
+msgstr "مسح جميع المفاتيح"
+
+# en-hash: 36bb6559696dc9124986ae120515984f
+msgid "btn_paste"
+msgstr "لصق"
+
 # en-hash: cd00fdfb57dccc660b305e787262e649
 msgid "cache_cleared"
 msgstr "تم مسح الذاكرة المؤقتة!\n\nيمكنك الآن جلب بيانات جديدة:\nالقائمة ← X-Ray ← جلب بيانات الذكاء الاصطناعي"
@@ -181,13 +193,25 @@ msgstr "تم الحفظ في الذاكرة المؤقتة!"
 msgid "cancel"
 msgstr "إلغاء"
 
+# en-hash: 8ca52642289980168e6599c23ed1a785
+msgid "cancel_scan"
+msgstr "إلغاء المسح"
+
 # en-hash: 261d30af0907fa3e87d73d7719d2b4ef
 msgid "character_not_found"
 msgstr "لم يتم العثور على شخصية تطابق '%s'"
 
+# en-hash: 01bc6f8efa4202821e95f4fdf6298b30
+msgid "clear"
+msgstr "مسح"
+
 # en-hash: d3d2e617335f08df83599665eef8a418
 msgid "close"
 msgstr "إغلاق"
+
+# en-hash: 400a15f44cdb7cf1b903d40d661c98c4
+msgid "cloud_setup_title"
+msgstr "Connect via Phone/PC"
 
 # en-hash: 3441bb13db3b069cccbba18579ae99f2
 msgid "config_default_gemini"
@@ -204,6 +228,18 @@ msgstr "معين"
 # en-hash: 70d9be9b139893aa6c69b5e77e614311
 msgid "confirm"
 msgstr "Confirm"
+
+# en-hash: af56aa659f5ec4ce42bb02c3b75dd111
+msgid "confirm_clear_all_keys"
+msgstr "هل أنت متأكد من رغبتك في مسح جميع مفاتيح API ونقاط النهاية المخصصة التي تمت تهيئتها؟\n\nسيؤدي هذا إلى إزالة جميع المفاتيح المحفوظة من هذا الجهاز."
+
+# en-hash: dd6eee404e54eafd92e56d09cb4848f3
+msgid "confirm_clear_single_key"
+msgstr "مسح مفتاح API المهيأ لـ %s؟"
+
+# en-hash: d3d2e617335f08df83599665eef8a418
+msgid "continue_in_background"
+msgstr "إغلاق"
 
 # en-hash: 9cfefed8fb9497baa5cd519d7d2bb5d7
 msgid "current_language"
@@ -281,6 +317,10 @@ msgstr "قصير"
 msgid "desc_len_v_detailed"
 msgstr "مفصل جدًا"
 
+# en-hash: 2896e8f581f9181834e98580adf8cfff
+msgid "document_unavailable"
+msgstr "المستند غير متوفر"
+
 # en-hash: 7be0e84edd4626f6b7d42f1e8174f118
 msgid "dont_ask_again"
 msgstr "لا تسألني مرة أخرى"
@@ -296,6 +336,22 @@ msgstr "المواقع"
 # en-hash: b972b14200d0fad941304c0b361a18f0
 msgid "entity_not_found"
 msgstr "لم يتم العثور على '%s' كشخصية أو موقع."
+
+# en-hash: 76a40e4f974fd895a0a2598c1cee28b4
+msgid "entity_type_character"
+msgstr "شخصية"
+
+# en-hash: adb9c82a7733b6bc485275e01bba6eac
+msgid "entity_type_historical"
+msgstr "شخصية تاريخية"
+
+# en-hash: ce5bf551379459c1c61d2a204061c455
+msgid "entity_type_location"
+msgstr "مكان"
+
+# en-hash: cf5f3091e30dee6597885d8c0e0c357f
+msgid "entity_type_term"
+msgstr "مصطلح"
 
 # en-hash: 76e73569f84e76aa9de514fea51ef9f3
 msgid "entity_ui_style_both"
@@ -317,6 +373,14 @@ msgstr "نافذة منبثقة حديثة (في النص فقط)"
 msgid "entity_ui_style_menu"
 msgstr "نافذة منبثقة حديثة (في القائمة فقط)"
 
+# en-hash: 902b0d55fddef6f8d651fe1035b7d4bd
+msgid "error"
+msgstr "خطأ"
+
+# en-hash: 6b844e936008c2aafa83c80176622884
+msgid "error_api"
+msgstr "خدمة الذكاء الاصطناعي غير متوفرة"
+
 # en-hash: 68007307953d58fd56bdcd07d62f3e3f
 msgid "error_api_key_desc"
 msgstr "تم رفض مفتاح API المقدم. يرجى التحقق من إعداداتك والتأكد من صحة المفتاح."
@@ -324,6 +388,18 @@ msgstr "تم رفض مفتاح API المقدم. يرجى التحقق من إع
 # en-hash: 4b6886b5038ca14e978a72f01df1fe6d
 msgid "error_api_key_title"
 msgstr "مفتاح API غير صالح"
+
+# en-hash: d1345ddd7c09ae874feee020dcdb908f
+msgid "error_busy_author"
+msgstr "هناك طلب آخر للذكاء الاصطناعي قيد التشغيل بالفعل.\n\nهل تريد إلغاؤه وجلب معلومات المؤلف بدلاً من ذلك؟"
+
+# en-hash: 97b2ecd6aa810d21be9204847d173957
+msgid "error_busy_desc"
+msgstr "هناك طلب آخر للذكاء الاصطناعي قيد التشغيل بالفعل في الخلفية. يرجى الانتظار حتى ينتهي أو المحاولة مرة أخرى قريبًا."
+
+# en-hash: 1838029eb098962dd8f401b27abd347c
+msgid "error_busy_title"
+msgstr "طلب قيد التنفيذ"
 
 # en-hash: 8a92a303055af14321f3cc7f644623fe
 msgid "error_extract_text"
@@ -345,9 +421,13 @@ msgstr "نموذج الذكاء الاصطناعي المحدد غير متاح 
 msgid "error_model_not_found_title"
 msgstr "النموذج غير موجود"
 
-# en-hash: 623d63b7e802196197989d25dde5e13b
+# en-hash: 52f3d028dbfc9859df0fd3417eb58d75
 msgid "error_no_api_key"
-msgstr "خطأ: لم يتم تعيين مفتاح API للذكاء الاصطناعي."
+msgstr "مفتاح API مطلوب"
+
+# en-hash: 64a497eb7dda1c38fdb732a8ea236bae
+msgid "error_opening_gallery"
+msgstr "فشل فتح معرض الصور"
 
 # en-hash: e7b0af2be5bf56ed033f222a42ffd884
 msgid "error_parse_desc"
@@ -373,6 +453,10 @@ msgstr "خدمة الذكاء الاصطناعي غير متاحة مؤقتًا 
 msgid "error_service_down_title"
 msgstr "الخدمة غير متوفرة"
 
+# en-hash: 2e00df16667de68033b771bf907f0223
+msgid "error_timeout"
+msgstr "انتهت مهلة الطلب"
+
 # en-hash: 41fd6797646e09ef2fb1024cd8a2b134
 msgid "error_timeout_desc"
 msgstr "استغرق الطلب وقتًا طويلاً جدًا. يمكن أن يحدث هذا مع الكتب المعقدة أو اتصالات الشبكة البطيئة."
@@ -388,6 +472,22 @@ msgstr "حدث خطأ غير متوقع: %s"
 # en-hash: 12fb24de361ff91915001561cfa9fdc8
 msgid "error_unknown_title"
 msgstr "فشل الجلب"
+
+# en-hash: b9f5c797ebbf55adccdd8539a65a0241
+msgid "evolution_disabled"
+msgstr "معطل"
+
+# en-hash: 00d23a76e43b46dae9ec7aa9dcbebb32
+msgid "evolution_enabled"
+msgstr "مفعل"
+
+# en-hash: a60a71af2508ebb8958b115204d602f8
+msgid "evolution_setting_desc"
+msgstr "تتبع تطور الكيانات كيف تتطور الشخصيات والأماكن والمصطلحات عبر الفصول والمحطات الرئيسية.\n\nتعطيل هذا سيخفي زر التطور من نوافذ البحث المنبثقة ومربعات الحوار التفصيلية."
+
+# en-hash: 8a193135a3bc4b4998dfc09f31602b3f
+msgid "evolution_title"
+msgstr "التطور"
 
 # en-hash: bd109e1437d54acaada2eb31eebd39d2
 msgid "extracting_more_characters"
@@ -409,9 +509,9 @@ msgstr "لم يتم العثور على بيانات X-Ray لـ '%s'. هل تر�
 msgid "fetch_successful"
 msgstr "تم الجلب بنجاح"
 
-# en-hash: cba18edc0f67f3912f12b0e5cff30ad5
+# en-hash: 628671947a82f87c18a98ee9b6ff8b00
 msgid "fetching_ai"
-msgstr "تحليل الكتاب لتوليد بيانات X-Ray..."
+msgstr "جاري جلب X-Ray..."
 
 # en-hash: cfecb2031470d0e28420642fc37ab55f
 msgid "fetching_author"
@@ -436,6 +536,118 @@ msgstr "البحث عن الإشارات"
 # en-hash: 68aeeb5f5f2b6deb964d2c1cebfe0e62
 msgid "full_book_option"
 msgstr "وضع الكتاب الكامل"
+
+# en-hash: 224900ca5b99a949b6fe8a5c0360f5ff
+msgid "gemini_key_hint"
+msgstr "أدخل مفتاح Gemini المجاني من Google AI Studio (يبدأ بـ AQ. أو AIzaSy...):"
+
+# en-hash: f850d33c4743163bf7e06b8fde0855a6
+msgid "horizon_1"
+msgstr "فصل واحد للأمام"
+
+# en-hash: b93160631e7a4c86e26e599b133cf5ef
+msgid "horizon_2"
+msgstr "فصلان للأمام"
+
+# en-hash: aef4a7c7b9ebcb82dca9ac6a8ebb0ba1
+msgid "horizon_3"
+msgstr "3 فصول للأمام"
+
+# en-hash: 08b431a0304ccf08e5e44cd9c5ef91b5
+msgid "horizon_5"
+msgstr "5 فصول للأمام"
+
+# en-hash: 0ebfde96e47052f9ce95f781fada228a
+msgid "horizon_off"
+msgstr "إيقاف (الحالي فقط)"
+
+# en-hash: 33dca68e340b8d6c21472341130cf45a
+msgid "illustration"
+msgstr "رسم توضيحي"
+
+# en-hash: fe63191987f62b9e4806e376671ed335
+msgid "img_extract_failed"
+msgstr "تعذر استخراج ملف الصورة."
+
+# en-hash: 30936c8b483b8b104a4ad7821ce2262b
+msgid "img_no_favorites"
+msgstr "لا توجد مفضلات بعد.\n\nاستخدم القائمة ⋮ على أي صورة لإضافتها إلى المفضلات."
+
+# en-hash: c3e4c8dd2122260b0c4e14d6509e62ca
+msgid "img_no_hidden"
+msgstr "لا توجد صور مخفية.\n\nاستخدم القائمة ⋮ على أي صورة في المعرض لإخفاء الرسوم الزخرفية أو الأحرف الاستهلالية."
+
+# en-hash: 95407637295cd7c30378be19be6e36cb
+msgid "img_no_images"
+msgstr "لم يتم العثور على صور لتبويب/مرشح التصفية هذا.\n\nجاري استخراج الصور أو فحصها من الكتاب..."
+
+# en-hash: 74ab2b6d760dc64ea26012a4fca84490
+msgid "img_no_series"
+msgstr "لم يتم حفظ مراجع السلسلة.\n\nاستخدم القائمة ⋮ على أي خريطة لحفظها في مراجع السلسلة."
+
+# en-hash: 8df91db55dbf3ca2b7410a0e9aa875a8
+msgid "img_no_series_detected"
+msgstr "هذا الكتاب ليس جزءًا من سلسلة معروفة.\n\nتتوفر مراجع السلسلة فقط للكتب التي تنتمي إلى سلسلة."
+
+# en-hash: 52366b2ac097fd22d80d475b8b125d8c
+msgid "img_rename_title"
+msgstr "إعادة تسمية التسمية"
+
+# en-hash: 393c3f5ea8ad35c02691d507bdbb31b0
+msgid "img_reveal"
+msgstr "كشف"
+
+# en-hash: 646ef4f9024779f1a04ee945deffb8d5
+msgid "img_spoiler_confirm"
+msgstr "تظهر هذه الصورة في الصفحة %d (تتجاوز تقدمك الحالي في القراءة). هل تريد كشف الصورة؟"
+
+# en-hash: d0f2e5376298c880665077b565ffd7dd
+msgid "img_spoiler_locked"
+msgstr "مقفل"
+
+# en-hash: b1c94ca2fbc3e78fc30069c8d0f01680
+msgid "img_tab_all"
+msgstr "الكل"
+
+# en-hash: d78986947356ddd37b43d57df289dee9
+msgid "img_tab_favorites"
+msgstr "المفضلة"
+
+# en-hash: 9d948e617b083222afc868add2f50ec2
+msgid "img_tab_series"
+msgstr "السلاسل"
+
+# en-hash: be53a0541a6d36f6ecb879fa2c584b08
+msgid "img_untitled"
+msgstr "صورة"
+
+# en-hash: 57519cae872270f11151178ce007fd53
+msgid "import_file_not_found"
+msgstr "لم يتم العثور على ملف xray_key.txt في الدليل الجذري أو مجلد الإعدادات."
+
+# en-hash: 7a40718b9edbd414f46df5dd7d9d96b2
+msgid "import_file_success"
+msgstr "تم استيراد %d مفتاح API بنجاح من %s!"
+
+# en-hash: 7fc7ee757e25b4fa21f3c74e888e9103
+msgid "key_saved"
+msgstr "تم حفظ مفتاح API!"
+
+# en-hash: 46d812c9b950c3de4557b539f7c32634
+msgid "key_status_err"
+msgstr "[ERR] فشل: %s"
+
+# en-hash: 0314635e45812438980e1ef245848537
+msgid "key_status_not_set"
+msgstr "[--] غير مهيأ"
+
+# en-hash: 36fb433675bfba1852e2bc20f946afb9
+msgid "key_status_ok"
+msgstr "[OK] متصل (%d مللي ثانية)"
+
+# en-hash: 27828475d7e3158c09df57d723b02ba4
+msgid "keys_cleared"
+msgstr "تم مسح جميع مفاتيح API."
 
 # en-hash: 9ab81f57823f6aeb02362291f23883e6
 msgid "label_aliases"
@@ -513,6 +725,18 @@ msgstr "ممكن"
 msgid "linked_entries_setting_desc"
 msgstr "تقوم الإدخالات المرتبطة تلقائيًا بربط الشخصيات والمواقع والشخصيات التاريخية عندما يتم ذكرها في أوصاف بعضها البعض.\n\nسيؤدي تعطيل هذا إلى إخفاء زر 'الإدخالات المرتبطة' من حوارات التفاصيل."
 
+# en-hash: 75c2e35dd42abd75cdb8a9d4b0da8c20
+msgid "linked_none"
+msgstr "لم يتم العثور على إدخالات مرتبطة لـ '%s'."
+
+# en-hash: 87388d7588da3ecf170e33b01d82dc2f
+msgid "linked_with_title"
+msgstr "مرتبط مع: %s"
+
+# en-hash: 08ea860427184895725e398c5ef821b1
+msgid "local_setup_title"
+msgstr "Connect via Local Wi-Fi"
+
 # en-hash: db644ab64bb392cf0d28dfd9cc2c0372
 msgid "log_empty"
 msgstr "السجل فارغ."
@@ -536,6 +760,70 @@ msgstr "جاري البحث عن '%s'..."
 # en-hash: 1485de0735ca78d3fb650e6418fd9c9c
 msgid "low_conf_match"
 msgstr "تطابق جزئي — يظهر '%s' لاستعلامك. انقر أدناه لجلب المصطلح الدقيق."
+
+# en-hash: 8de3f0d375e174f5e13248da04a2e010
+msgid "manage_series_add_book"
+msgstr "إضافة كتاب…"
+
+# en-hash: c062ba6f0bf6cfa159d59578ed73c116
+msgid "manage_series_already_added"
+msgstr "هذا الكتاب موجود بالفعل في قائمة السلسلة."
+
+# en-hash: 2d0b508f5a428c8364b2edd4c7ee81ce
+msgid "manage_series_choose_book"
+msgstr "اختر كتابًا لإضافته"
+
+# en-hash: ccb28aae73c0fa2f224f85843bc776ab
+msgid "manage_series_current_book"
+msgstr "(الكتاب الحالي)"
+
+# en-hash: 452bd296984fe704e30fe4c167a505ee
+msgid "manage_series_custom_index"
+msgstr "رقم مخصص…"
+
+# en-hash: f850ec88574a6b5332fc1471dce88a39
+msgid "manage_series_edit_entry"
+msgstr "تعديل رقم المجلد والعنوان"
+
+# en-hash: d51cac3bcb2c9caf1608d6a8f5fb6cc0
+msgid "manage_series_edit_title"
+msgstr "تعديل عنوان الكتاب"
+
+# en-hash: 6908c2ddc1c1ee02590ca5ee11878ef2
+msgid "manage_series_enter_index"
+msgstr "أدخل رقم المجلد"
+
+# en-hash: 7cc4900dc501cabf3a477278da440bb4
+msgid "manage_series_name_required"
+msgstr "يرجى تحديد اسم السلسلة قبل الحفظ."
+
+# en-hash: 0cd58bbe5e1e8aa133266dc334323ac2
+msgid "manage_series_pick_index"
+msgstr "اختر رقم المجلد"
+
+# en-hash: 42747cf1899503ce102405167611ad71
+msgid "manage_series_remove_entry"
+msgstr "إزالة من السلسلة"
+
+# en-hash: feef400b2d3d25987c5bf362608712a8
+msgid "manage_series_saved"
+msgstr "تم حفظ السلسلة."
+
+# en-hash: cb10d930e64c65895417dccf39caa964
+msgid "manage_series_series_name"
+msgstr "اسم السلسلة"
+
+# en-hash: b78a3223503896721cca1303f776159b
+msgid "manage_series_title_label"
+msgstr "العنوان"
+
+# en-hash: cfda50147324ea4ffe8d43abcd31dd3d
+msgid "manage_series_unnamed"
+msgstr "(اضغط لتسمية السلسلة)"
+
+# en-hash: 156542f5bb1113424fe45e93f664ca32
+msgid "manage_series_volume_label"
+msgstr "رقم المجلد"
 
 # en-hash: 6ca35323241366b4da17cd03396f1f69
 msgid "manual_pick"
@@ -625,6 +913,10 @@ msgstr "نوع الكتاب"
 msgid "menu_characters"
 msgstr "الشخصيات"
 
+# en-hash: d842d358ea8d0d431df1113c927b3629
+msgid "menu_clear_all_keys"
+msgstr "مسح جميع مفاتيح API..."
+
 # en-hash: 06f4f7bd90b1c8a0145d18ee55c265c4
 msgid "menu_clear_cache"
 msgstr "مسح الذاكرة المؤقتة"
@@ -632,6 +924,14 @@ msgstr "مسح الذاكرة المؤقتة"
 # en-hash: 67fd6c2ed402914b08701f21af350cc5
 msgid "menu_clear_logs"
 msgstr "مسح السجلات"
+
+# en-hash: edcf008bae916e157620688fbff8d980
+msgid "menu_clear_series_cache"
+msgstr "مسح ذاكرة التخزين المؤقت للسلسلة"
+
+# en-hash: ebdd9cc3e307ed530b80afc1b698a302
+msgid "menu_clear_single_key"
+msgstr "مسح مفتاح %s..."
 
 # en-hash: 5c4a6c4395765ab86fc49b6c957525d9
 msgid "menu_content_fetch_settings"
@@ -657,6 +957,10 @@ msgstr "أدخل نموذجًا مخصصًا..."
 msgid "menu_entity_ui_mode"
 msgstr "نمط وصف الكيان"
 
+# en-hash: 54c388986a89f527cc5cbdcde63a7c61
+msgid "menu_evolution_settings"
+msgstr "إعدادات التطور"
+
 # en-hash: c1b19dc83bcbcf0c634af5164ac2f24f
 msgid "menu_fetch_author"
 msgstr "جلب معلومات المؤلف (بالذكاء الاصطناعي)"
@@ -673,6 +977,10 @@ msgstr "جلب المزيد من المصطلحات"
 msgid "menu_fetch_series_context"
 msgstr "جلب / تحديث سياق السلسلة"
 
+# en-hash: b8b0b262311d61e02603a9141ec1d8a2
+msgid "menu_fetch_xray"
+msgstr "جلب بيانات X-Ray"
+
 # en-hash: 7cf395303ce3665a9834721d4b748e4b
 msgid "menu_frequency"
 msgstr "التردد"
@@ -680,6 +988,14 @@ msgstr "التردد"
 # en-hash: 60b01aa51c38e7a952d2760bf1584915
 msgid "menu_historical_figures"
 msgstr "الشخصيات التاريخية"
+
+# en-hash: 073096c9e6fbe0599a7c64e0e7a665cb
+msgid "menu_images"
+msgstr "الصور والخرائط"
+
+# en-hash: 31a20a82ddb0aada27aab20c1352115f
+msgid "menu_import_file"
+msgstr "استيراد المفاتيح من xray_key.txt"
 
 # en-hash: 4994a8ffeba4ac3140beb89e8d41f174
 msgid "menu_language"
@@ -697,9 +1013,29 @@ msgstr "المواقع"
 msgid "menu_maintenance"
 msgstr "الصيانة"
 
+# en-hash: 853bc97f601398edb9bfc5415ad553bd
+msgid "menu_manage_series"
+msgstr "إدارة السلسلة"
+
 # en-hash: 2c126ee6ce85ef471a3a0e096c78b724
 msgid "menu_mentions_settings"
 msgstr "إعدادات الإشارات"
+
+# en-hash: ed2a15d3eeee0693f0274e6b772fd466
+msgid "menu_paste_clipboard"
+msgstr "لصق مفتاح %s من الحافظة"
+
+# en-hash: f3ab2ad220b458e8cd144bc464038505
+msgid "menu_popup_font_size"
+msgstr "حجم خط النوافذ المنبثقة والحواشي"
+
+# en-hash: 48a3995863adcc59ade43533a3a4f7ff
+msgid "menu_prefetch_horizon"
+msgstr "نطاق التحميل المسبق (للقراءة بدون اتصال)"
+
+# en-hash: 523ae7a3cffca13a26ef27ca7f45b5a3
+msgid "menu_pregenerate_book"
+msgstr "توليد الكتاب بالكامل مسبقًا"
 
 # en-hash: f0e87a49b3cb82e4faabd5fc3729e8e8
 msgid "menu_primary_ai_model"
@@ -709,6 +1045,10 @@ msgstr "نموذج الذكاء الاصطناعي الأساسي"
 msgid "menu_reasoning_effort"
 msgstr "جهد تفكير الذكاء الاصطناعي"
 
+# en-hash: e6715670e7b8c78618954705045a1599
+msgid "menu_rebuild_xray"
+msgstr "إعادة بناء بيانات X-Ray (جلب نظيف)"
+
 # en-hash: 3e8a42af68c64edd3ce4f9d3d4da0147
 msgid "menu_secondary_ai_model"
 msgstr "نموذج الذكاء الاصطناعي الثانوي"
@@ -717,13 +1057,29 @@ msgstr "نموذج الذكاء الاصطناعي الثانوي"
 msgid "menu_series_context"
 msgstr "سياق السلسلة"
 
+# en-hash: c1cd902a55171a323ff6504b0dfdb405
+msgid "menu_set_keys_device"
+msgstr "Set API Key from Phone/PC"
+
 # en-hash: f4f70727dc34561dfde1a3c529b6205c
 msgid "menu_settings"
 msgstr "الإعدادات"
 
+# en-hash: 476ca4e2e359e5560dc4ab4ead44725c
+msgid "menu_setup_cloud"
+msgstr "Cloud Relay (Recommended — works anywhere)"
+
+# en-hash: cce94c5e2e1e515981d108a91b9a2bdc
+msgid "menu_setup_local"
+msgstr "Local Wi-Fi (Offline LAN)"
+
 # en-hash: 31d109d162629f8d0cfc8ce8316c0567
 msgid "menu_terms"
 msgstr "المصطلحات"
+
+# en-hash: 6310faa148f6d077593bdad673760e0d
+msgid "menu_test_key"
+msgstr "اختبار الاتصال"
 
 # en-hash: 3d1f92a565d3b1a61880236e33c49bf3
 msgid "menu_timeline"
@@ -749,6 +1105,10 @@ msgstr "محول الوحدات"
 msgid "menu_update_xray"
 msgstr "تحديث بيانات X-Ray"
 
+# en-hash: 5f67980bfad5601276847f8b2f74cd19
+msgid "menu_validate_all_keys"
+msgstr "اختبار والتحقق من جميع مفاتيح API"
+
 # en-hash: 02c89382dc0b7f202b7d455bf88ab785
 msgid "menu_view_config"
 msgstr "عرض جميع قيم التكوين"
@@ -756,6 +1116,14 @@ msgstr "عرض جميع قيم التكوين"
 # en-hash: 8f96241822e718c6be629d036f586ca6
 msgid "menu_view_log"
 msgstr "عرض السجل"
+
+# en-hash: 464b65f46044b81b6b95485f1d38ccfa
+msgid "menu_web_setup"
+msgstr "إعداد مفتاح API عبر الهاتف / الحاسوب (رمز QR)"
+
+# en-hash: a7c2b2011b7d2850cb512d993e312e49
+msgid "menu_welcome_quick_setup"
+msgstr "مرحبًا بك والإعداد السريع..."
 
 # en-hash: 0863526e514d88cd2d00b39f8dda0920
 msgid "menu_xray"
@@ -777,9 +1145,9 @@ msgstr "دمج"
 msgid "merge_confirm"
 msgstr "دمج %s في %s ؟ سيتم حذف الإدخال الثانوي وامتصاص أسمائه المستعارة."
 
-# en-hash: f05bbbb62dd4920db1277184e3fd98ce
+# en-hash: 288650687add5951b526ac950ce45b03
 msgid "merge_duplicates"
-msgstr "دمج التكرارات..."
+msgstr "⋈ دمج المكررات..."
 
 # en-hash: 1a0eb2431b20a745a419931f2f637210
 msgid "merge_failed"
@@ -853,13 +1221,21 @@ msgstr "مفتاح API للذكاء الاصطناعي غير معين"
 msgid "no_author_data_fetch"
 msgstr "لا تتوفر معلومات عن المؤلف. هل ترغب في جلبها بالذكاء الاصطناعي؟"
 
-# en-hash: 6cbd3b9b2bb981930fa8f38f26ca5f61
+# en-hash: 1f291814f41100bf065758282bfb1f3e
+msgid "no_chapters_found"
+msgstr "لم يتم العثور على فصول سردية."
+
+# en-hash: 18b36cd276b2c5afa9f9cdf198876b20
 msgid "no_character_data"
-msgstr "لا توجد بيانات شخصيات بعد. يرجى استخدام 'جلب بيانات X-Ray' أولاً."
+msgstr "لم يتم العثور على شخصيات."
 
 # en-hash: 80a4905228688f8ad8ec996803f60ffb
 msgid "no_data_prompt"
 msgstr "لم يتم العثور على بيانات X-Ray لهذا الكتاب. هل ترغب في جلبها من الذكاء الاصطناعي الآن؟"
+
+# en-hash: 8c918ead3a0aa5e6b949bf890bb25cb3
+msgid "no_document"
+msgstr "لا يوجد مستند مفتوح."
 
 # en-hash: f66eabdf2cb216138e5c20cd3f9d890d
 msgid "no_duplicates_found"
@@ -869,6 +1245,14 @@ msgstr "لم يتم العثور على تكرارات."
 msgid "no_historical_data"
 msgstr "لا توجد بيانات شخصيات تاريخية بعد. يرجى استخدام 'جلب بيانات X-Ray' أولاً."
 
+# en-hash: 4c58fb13d107106e3765e3f635e64517
+msgid "no_items"
+msgstr "لا توجد عناصر"
+
+# en-hash: 0f1e243d0830d654feef580caac9fd88
+msgid "no_linked_entries"
+msgstr "لم يتم العثور على إدخالات مرتبطة"
+
 # en-hash: 4d0e58f2c49ca238a05d2a92486d3d70
 msgid "no_location_data"
 msgstr "لا توجد بيانات مواقع بعد. يرجى استخدام 'جلب بيانات X-Ray' أولاً."
@@ -877,13 +1261,29 @@ msgstr "لا توجد بيانات مواقع بعد. يرجى استخدام '�
 msgid "no_merges_performed"
 msgstr "لم يتم إجراء أي عمليات دمج."
 
+# en-hash: 6f19d0bda35aaa9b39c3adc080e31220
+msgid "no_new_text"
+msgstr "لم يتوفر نص جديد في موضعك الحالي؛ X-Ray محدث بالفعل هنا."
+
+# en-hash: 3ae96dc007966de2542db31b76ff72cd
+msgid "no_series_detected"
+msgstr "لم يتم اكتشاف أي سلسلة لهذا الكتاب"
+
+# en-hash: f90c5e84342ce9096a0f72b0fe9c5203
+msgid "no_series_to_clear"
+msgstr "لم يتم العثور على أي سلسلة لهذا الكتاب."
+
 # en-hash: 29503d301d509e5cfea9e97daffa9e79
 msgid "no_terms_data"
-msgstr "لا توجد بيانات مصطلحات بعد. يرجى استخدام 'جلب بيانات X-Ray' أولاً."
+msgstr "لا توجد بيانات للمصطلحات بعد. يرجى استخدام 'Fetch X-Ray Data' أولاً."
 
 # en-hash: 0c8a85db22b4a3eadf95fe1a55f00c63
 msgid "no_timeline_data"
 msgstr "لا توجد بيانات مخطط زمني بعد. يرجى استخدام 'جلب بيانات X-Ray' أولاً."
+
+# en-hash: 5e629935d4d1f381d41aa5df7596bdd2
+msgid "no_toc_found"
+msgstr "لم يتم العثور على جدول محتويات في هذا المستند."
 
 # en-hash: e0aa021e21dddbd6d8cecec71e9cf564
 msgid "ok"
@@ -893,6 +1293,14 @@ msgstr "موافق"
 msgid "pair_rejected"
 msgstr "تم تحديد الزوج على أنه ليس مكررًا."
 
+# en-hash: 98ba558bb9ff6031db51cfb88b0b7ca2
+msgid "past_evolution"
+msgstr "مسار القصة"
+
+# en-hash: b8d4677ac13de48defd22ae1a3fe2479
+msgid "paste_clipboard_confirm"
+msgstr "هل تريد استخدام مفتاح API الموجود في الحافظة لـ %s؟"
+
 # en-hash: 607481fc96e754b33650eb171aac9447
 msgid "path"
 msgstr "plugins/xray.koplugin"
@@ -901,9 +1309,81 @@ msgstr "plugins/xray.koplugin"
 msgid "pending_duplicates_prompt"
 msgstr "وجد الذكاء الاصطناعي %d تكرارًا محتملاً من الجلب الأخير. هل تريد المراجعة الآن؟"
 
+# en-hash: 3c74d67fe6539aa42a867a2f7bc6dffc
+msgid "picker_cover_view"
+msgstr "أغلفة"
+
+# en-hash: 7ee4364fa0e2e61963fcd9007342b20c
+msgid "picker_items_count"
+msgstr "%d مجلدات، %d كتب"
+
+# en-hash: 4ee29ca12c7d126654bd0e5275de6135
+msgid "picker_list_view"
+msgstr "قائمة"
+
+# en-hash: bec831129824662ffbf6183ac501aa11
+msgid "picker_no_books_found"
+msgstr "لم يتم العثور على ملفات كتب إلكترونية في هذا المجلد."
+
 # en-hash: d87f433b237815fa419a2ac953956c54
 msgid "plugin_description"
 msgstr "حول تجربة القراءة الخاصة بك من خلال تحليل الكتب بمساعدة الذكاء الاصطناعي، تمامًا مثل ميزة X-Ray في أجهزة Amazon Kindle!"
+
+# en-hash: 389c89fbd48a05af731ab36f38724350
+msgid "popup_font_size_about"
+msgstr "يتم ضبط أحجام خطوط النوافذ المنبثقة تلقائياً بناءً على حجم خط الكتاب مع تحسين القراءة للنصوص العربية والخطوط المركبة. يمكنك اختيار إعداد أكبر أو أصغر لضبط العرض حسب تفضيلك الشخصي."
+
+# en-hash: 863ec258c5c61f509ae260a37d2d9107
+msgid "popup_font_size_auto"
+msgstr "تلقائي (موصى به)"
+
+# en-hash: dc6490ab9cc5ae91d5179dd59ad3e73a
+msgid "popup_font_size_desc"
+msgstr "ضبط حجم الخط للنوافذ المنبثقة والحواشي السفلية:"
+
+# en-hash: 3a69b34ce86dacb205936a8094f6c743
+msgid "popup_font_size_large"
+msgstr "كبير"
+
+# en-hash: 960b44c579bc2f6818d2daaf9e4c16f0
+msgid "popup_font_size_normal"
+msgstr "عادي"
+
+# en-hash: 2660064e68655415da2628c2ae2f7592
+msgid "popup_font_size_small"
+msgstr "صغير"
+
+# en-hash: 5d4d8771b47d6c5166952822e552f082
+msgid "popup_font_size_xlarge"
+msgstr "كبير جداً"
+
+# en-hash: 3a5b636cdae103a7041a4bd805a590b5
+msgid "prefetch_horizon_desc"
+msgstr "توليد الفصول القادمة مسبقًا في الخلفية أثناء الاتصال، مع إبقاء الأوصاف خالية من الحرق حتى تصل إليها:"
+
+# en-hash: dca66de2b9060580aeee1ad0b51381ac
+msgid "pregenerate_confirm_text"
+msgstr "سيؤدي هذا إلى مسح وتحليل جميع الفصول البالغ عددها %d في الخلفية. ستظل حالات الشخصيات والمواقع ومصطلحات المسرد المكتشفة حديثًا خالية من الحرق حتى تصل إليها.\n\nهل ترغب في المتابعة؟"
+
+# en-hash: 8474e54bad0a6acdfa4c577f3cce833b
+msgid "pregeneration_complete"
+msgstr "اكتمل التوليد المسبق!"
+
+# en-hash: b81790e75b057df58035bbf6a562fdd9
+msgid "pregeneration_progress"
+msgstr "جاري إنشاء X-Ray مسبقاً: الفصل %d من %d..."
+
+# en-hash: ce0e3b3cdea867bfaf5f6690cc447817
+msgid "pregeneration_started"
+msgstr "بدأ التوليد المسبق في الخلفية."
+
+# en-hash: 49c78fe423024d32c829cb336052531b
+msgid "pregeneration_stopped"
+msgstr "تم إيقاف الإنشاء المسبق."
+
+# en-hash: 14230d11143a03f4330c6433d5032a9d
+msgid "prev"
+msgstr "السابق"
 
 # en-hash: 136dbfc383f7b6799dbdcb4b37c65d13
 msgid "quick_menu_title"
@@ -937,6 +1417,22 @@ msgstr "متوسط"
 msgid "reasoning_unset"
 msgstr "غير معين (الافتراضي)"
 
+# en-hash: 1c6aac0280240c97962b30423f1f852b
+msgid "rebuild_confirm_btn"
+msgstr "إعادة بناء"
+
+# en-hash: 0b9d064b6a4725acbe72220a8b042acc
+msgid "rebuild_confirm_text"
+msgstr "سيؤدي هذا إلى تجاهل كافة بيانات X-Ray المخزنة مؤقتًا لهذا الكتاب وجلب بيانات جديدة من الذكاء الاصطناعي.\n\nهل تريد الاستمرار؟"
+
+# en-hash: 28d57012d4eada5bfcadc8447e1550ea
+msgid "rebuild_confirm_title"
+msgstr "إعادة بناء بيانات X-Ray"
+
+# en-hash: 63a6a88c066880c5ac42394a22803ca6
+msgid "refresh"
+msgstr "تحديث"
+
 # en-hash: d98ac12774fca5c3cbaffe276840c55f
 msgid "reject_pair"
 msgstr "رفض"
@@ -952,6 +1448,10 @@ msgstr "مراجعة"
 # en-hash: c9cc8cce247e49bae79f15173ce97354
 msgid "save"
 msgstr "حفظ"
+
+# en-hash: 06a943c59f33a34bb5924aaf72cd2995
+msgid "search"
+msgstr "بحث"
 
 # en-hash: 13348442cc6a27032d2b4aa28b75a5d3
 msgid "search_button"
@@ -977,6 +1477,10 @@ msgstr "البحث عن المصطلحات"
 msgid "series_ask_later_msg"
 msgstr "تم تأجيل ملخص السلسلة. سنطلب منك ذلك مرة أخرى عند فتح/استئناف هذا الكتاب."
 
+# en-hash: ca2f917dc09a99bc7b63ada86cabdfa4
+msgid "series_cache_cleared"
+msgstr "تم مسح ذاكرة التخزين المؤقت للسلسلة لـ '%s'."
+
 # en-hash: c69ce70b393414a1cdee677a96a195e4
 msgid "series_context_enabled_toggle"
 msgstr "تمكين سياق السلسلة"
@@ -997,6 +1501,10 @@ msgstr "تم الكشف عن سلسلة"
 msgid "series_disabled_msg"
 msgstr "تم تعطيل المطالبة التلقائية لهذا الكتاب. يمكنك جلب الملخص يدويًا من قائمة X-Ray."
 
+# en-hash: 3b7f48d3ca71c86651435ebde85b76cf
+msgid "series_link_no_chooser"
+msgstr "أداة اختيار الملفات غير متوفرة على هذا الجهاز."
+
 # en-hash: 45038789e6aae12b35398440e65bf810
 msgid "series_no_prior_detected"
 msgstr "لم يتم اكتشاف كتب سابقة لهذه السلسلة."
@@ -1009,9 +1517,29 @@ msgstr "── الكتب السابقة ──"
 msgid "series_prior_label"
 msgstr "[سابق]"
 
+# en-hash: 4307bc48de0a1f321210a63396bea390
+msgid "single_key_cleared"
+msgstr "تم مسح مفتاح API الخاص بـ %s."
+
 # en-hash: 72ef2b9b6965d078e3c7f95487a82d1c
 msgid "skip"
 msgstr "تخطي"
+
+# en-hash: 4b4ec0f3a3872375ea37068549e8584f
+msgid "sort_alphabetical"
+msgstr "أبجدي (أ–ي)"
+
+# en-hash: 1a82af45993146d81d8a45f98ad29745
+msgid "sort_appearance"
+msgstr "ترتيب الظهور"
+
+# en-hash: 059a1aa256b770eca2d69c096f759ad0
+msgid "sort_by"
+msgstr "ترتيب حسب"
+
+# en-hash: ff14265adbb6186636bff92477cb34aa
+msgid "sort_frequency"
+msgstr "تكرار الذكر (افتراضي)"
 
 # en-hash: 55da95c9d6ab32f4873d13cdba88943e
 msgid "spoiler_free_about"
@@ -1033,13 +1561,25 @@ msgstr "حدد تفضيل حرق الأحداث لبيانات X-Ray:"
 msgid "spoiler_preference_title"
 msgstr "تفضيل حرق الأحداث"
 
+# en-hash: a6122a65eaa676f700ae68d393054a37
+msgid "start"
+msgstr "بدء"
+
 # en-hash: 11a755d598c0c417f9a36758c3da7481
 msgid "stop"
 msgstr "إيقاف"
 
+# en-hash: cb70e7496d2ead7064f09a1e145d1822
+msgid "stop_pregeneration"
+msgstr "إيقاف الإنشاء المسبق"
+
 # en-hash: d725036d492c380f06f4eb32f5704bc9
 msgid "term_not_found"
 msgstr "لم يتم العثور على مصطلح يطابق '%s'"
+
+# en-hash: 1ecbe04157c9f7433d24d17cf5e70564
+msgid "testing_api_keys"
+msgstr "جاري اختبار اتصالات مفاتيح API..."
 
 # en-hash: 5d5b473a14bed6f67fdbe6c745b045a7
 msgid "this_chapter"
@@ -1285,6 +1825,10 @@ msgstr "متموج"
 msgid "updater_available_header"
 msgstr "يتوفر إصدار X-Ray %s الجديد!\nلديك حاليًا الإصدار %s."
 
+# en-hash: 0557fa923dcee4d0f86b1409f5c2167f
+msgid "updater_btn_back"
+msgstr "رجوع"
+
 # en-hash: ea4788705e6873b424c65e91c2846b19
 msgid "updater_btn_cancel"
 msgstr "إلغاء"
@@ -1304,6 +1848,10 @@ msgstr "فتح في المتصفح"
 # en-hash: 51cfbcff36da74a9fc47f3a5140f99f2
 msgid "updater_btn_restart"
 msgstr "إعادة التشغيل"
+
+# en-hash: f90c6e6f2d986a10f351292ffa2968ab
+msgid "updater_btn_view_notes"
+msgstr "عرض ملاحظات الإصدار الكاملة"
 
 # en-hash: 092dc0fe2a1709895d0ffb03306ab644
 msgid "updater_cancelled_check"
@@ -1349,6 +1897,10 @@ msgstr "حدث خطأ أثناء التحقق من وجود تحديثات: %s"
 msgid "updater_no_asset"
 msgstr "لم يتم العثور على ملف تحديث تلقائي.\n\nهل تريد فتح صفحة الإصدارات على GitHub؟"
 
+# en-hash: 83cae54ea5a5d1ac7469aef85cccbd23
+msgid "updater_release_notes_title"
+msgstr "ملاحظات إصدار X-Ray %s"
+
 # en-hash: fa243c194c72bb2d6c10dfad7c375cf3
 msgid "updater_success_restart"
 msgstr "تم تثبيت X-Ray %s بنجاح.\n\nهل تريد إعادة تشغيل KOReader لتطبيق التحديث؟"
@@ -1368,6 +1920,118 @@ msgstr "جاري تحديث بيانات X-Ray..."
 # en-hash: 0d1b08c34858921bc7c662b228acb7ba
 msgid "val"
 msgstr "???"
+
+# en-hash: 1739e3ae6d734407aef8af879665b8ee
+msgid "validate_keys_title"
+msgstr "حالة والتحقق من مفاتيح API"
+
+# en-hash: df59c9aeac50ab85bc1945555592cf8a
+msgid "web_setup_local_unsupported"
+msgstr "خادم Wi-Fi المحلي غير مدعوم على أجهزة Kindle بسبب قيود الجدار الناري لنظام التشغيل. يُرجى استخدام Cloud Relay."
+
+# en-hash: 94eeb39559330226a1d0c942718547ea
+msgid "web_setup_msg"
+msgstr "1. اتصل بنفس شبكة Wi-Fi على هاتفك/حاسوبك.\n2. امسح رمز QR هذا أو زر:\n\n%s\n\n3. الصق مفتاح API واضغط حفظ."
+
+# en-hash: d845f459e17a314cfc7949ba6a1659cb
+msgid "web_setup_no_wifi"
+msgstr "شبكة Wi-Fi غير متصلة. يرجى الاتصال بشبكة Wi-Fi لاستخدام الإعداد عبر الويب."
+
+# en-hash: 81daae83c93d7822f5bfc4779f5a7c2c
+msgid "web_setup_success"
+msgstr "تم استلام وحفظ مفتاح API لـ %s بنجاح!"
+
+# en-hash: 400a15f44cdb7cf1b903d40d661c98c4
+msgid "web_setup_title"
+msgstr "الاتصال عبر الهاتف / الحاسوب"
+
+# en-hash: 4111bd6fb88b1690bc80082903801ab8
+msgid "welcome_action_ask_later"
+msgstr "إسألني لاحقًا"
+
+# en-hash: a0bfb8e59e6c13fc8d990781f77694fe
+msgid "welcome_action_continue"
+msgstr "متابعة"
+
+# en-hash: 10577dd8e9aef1c7097268c665a5f46e
+msgid "welcome_action_dont_ask"
+msgstr "عدم السؤال مرة أخرى"
+
+# en-hash: b9709e1b50c06ed39df03fa0b90d40ab
+msgid "welcome_btn_import_now"
+msgstr "استيراد الآن"
+
+# en-hash: bcaef36c11aa1e80a9357b990991575e
+msgid "welcome_desc"
+msgstr "للبدء، اختر كيف ترغب في توصيل مفتاح API الخاص بك:"
+
+# en-hash: b6b5dc2a0846b328e444266fa87d26ec
+msgid "welcome_file_guide_desc"
+msgstr "يمكنك تهيئة مفاتيح API دون الحاجة إلى الكتابة عن طريق وضع ملف نصي على جهازك:\n\n1. أنشئ ملفًا باسم 'xray_key.txt' في دليل KOReader.\n2. ضع مفتاحك بداخله (مثل 'gemini: AQ...' أو المفتاح فقط).\n3. اضغط على 'استيراد الآن' أدناه للتحميل التلقائي."
+
+# en-hash: 6db5d8a713e37567f7785261dc00ae74
+msgid "welcome_file_guide_scan"
+msgstr "امسح رمز الاستجابة السريعة لعرض دليل الويكي للاستخدام المتقدم"
+
+# en-hash: c832496ce43a8a4c1465b7089b7ba5b6
+msgid "welcome_file_guide_title"
+msgstr "إعداد ملف التهيئة والنص"
+
+# en-hash: 7e19e3d6ef015d76a93fc39fa78555a2
+msgid "welcome_headline"
+msgstr "إعداد مزود الذكاء الاصطناعي"
+
+# en-hash: f307ec8cddbe39ac8784564076e583ae
+msgid "welcome_no_file_found"
+msgstr "لم يتم العثور على ملف xray_key.txt في دليل KOReader."
+
+# en-hash: 7464eef1919692978bb13f0aab065f20
+msgid "welcome_opt_all_desc"
+msgstr "تهيئة نقاط النهاية المخصصة أو OpenAI أو DeepSeek أو Claude أو OpenRouter."
+
+# en-hash: 4c25c9a50a911c95509525f745eb9a6a
+msgid "welcome_opt_all_title"
+msgstr "فتح جميع إعدادات المزودين"
+
+# en-hash: 39f6b18d9eef21577906958535c0e9ed
+msgid "welcome_opt_ereader_desc"
+msgstr "اكتب مفتاح API أو الصقه مباشرة باستخدام لوحة المفاتيح على الشاشة."
+
+# en-hash: 3fa00ffac23d281a564a8d36a33c5c33
+msgid "welcome_opt_ereader_title"
+msgstr "إدخال المفتاح على القارئ الإلكتروني"
+
+# en-hash: 12273c89c62d45e28d60480dc913c65a
+msgid "welcome_opt_file_desc"
+msgstr "ضع المفتاح في koreader/settings/xray_key.txt أو اختر مزودًا مهيأً حاليًا."
+
+# en-hash: 5e2364ee83d001f6721276c20925e78e
+msgid "welcome_opt_file_title"
+msgstr "استيراد عبر ملف نصي (xray_key.txt) أو ملف التهيئة"
+
+# en-hash: 0b8604ae3471a584cb27ba990fb656d9
+msgid "welcome_opt_phone_desc"
+msgstr "امسح رمز الاستجابة السريعة QR لإدخال مفتاحك عبر الترحيل السحابي أو شبكة Wi-Fi المحلية."
+
+# en-hash: f5d12f602967b00beea3f12412fcb3a2
+msgid "welcome_opt_phone_title"
+msgstr "التعيين من الهاتف / الكمبيوتر (موصى به)"
+
+# en-hash: 97d815bfab1c9a82c9e305a76b4b559f
+msgid "welcome_opt_skip_desc"
+msgstr "استخدم عدد الكلمات المحلي ومقاييس القراءة ومعلومات السلسلة المخزنة مؤقتًا بدون الذكاء الاصطناعي."
+
+# en-hash: 93c52d3e72f67abf20b2ec1c235f5dc5
+msgid "welcome_opt_skip_title"
+msgstr "تخطي الآن (الميزات غير المتصلة فقط)"
+
+# en-hash: 741987eccc2e46095fdd70cf9377e31e
+msgid "welcome_select_provider"
+msgstr "اختر موفر الذكاء الاصطناعي"
+
+# en-hash: b88c7d8b4f064676524e945ceb6fc35c
+msgid "welcome_tag"
+msgstr "مرحبًا بك في X-RAY"
 
 # en-hash: b9f5c797ebbf55adccdd8539a65a0241
 msgid "xray_disabled_label"

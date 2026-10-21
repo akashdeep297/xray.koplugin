@@ -2,14 +2,78 @@
 local logger = require("logger")
 local plugin_path = ((...) or ""):match("(.-)[^%.]+$") or ""
 local AIHelper = require(plugin_path .. "xray_aihelper")
+local xray_utils = require(plugin_path .. "xray_utils")
+
+-- Helper function to flatten KOReader's nested TOC tree
+local function flattenTOC(nodes, flat_list)
+    flat_list = flat_list or {}
+    if not nodes then return flat_list end
+    
+    for _, node in ipairs(nodes) do
+        table.insert(flat_list, node)
+        if type(node) == "table" then
+            if #node > 0 then
+                flattenTOC(node, flat_list)
+            elseif node.sub_item_table then
+                flattenTOC(node.sub_item_table, flat_list)
+            elseif node.children then
+                flattenTOC(node.children, flat_list)
+            end
+        end
+    end
+    return flat_list
+end
 
 local ChapterAnalyzer = {}
+
+-- Keep byte budgets, but never return a partial UTF-8 code point.
+local function utf8_sub(s, first, last)
+    if not s or s == "" then return s or "" end
+    local len = #s
+    first = first or 1
+    last = last or len
+    if first < 0 then first = len + first + 1 end
+    if last < 0 then last = len + last + 1 end
+    first = math.max(1, first)
+    last = math.min(len, last)
+    if first > last then return "" end
+
+    -- Scan complete code points from the beginning. This handles a requested
+    -- start inside a character and an end inside a character without relying
+    -- on any particular byte alignment.
+    local out, i = {}, 1
+    while i <= len do
+        local lead = s:byte(i)
+        local width = (lead < 0x80 and 1) or (lead < 0xE0 and 2)
+            or (lead < 0xF0 and 3) or (lead < 0xF5 and 4) or 1
+        local finish = i + width - 1
+        if i >= first and finish <= last then
+            out[#out + 1] = s:sub(i, finish)
+        end
+        i = finish + 1
+    end
+    return table.concat(out)
+end
+
+ChapterAnalyzer.utf8_sub = utf8_sub
 
 function ChapterAnalyzer:new(o)
     o = o or {}
     setmetatable(o, self)
     self.__index = self
     return o
+end
+
+-- Page ranges use different end semantics across KOReader document types.
+-- Reflowable extraction stops at the end XPointer, so the next page marks the
+-- end of the current page. Page-based extraction is inclusive and must stop on
+-- the current page to avoid reading one page ahead.
+function ChapterAnalyzer:getEndPageForCurrentPage(ui, current_page)
+    if not current_page then return nil end
+    if ui and ui.rolling ~= nil then
+        return current_page + 1
+    end
+    return current_page
 end
 
 -- Get current chapter/section text
@@ -60,23 +124,27 @@ function ChapterAnalyzer:getReflowableText(ui)
     logger.info("ChapterAnalyzer: Current position:", current_pos)
     
     -- Try to get chapter from TOC
-    local toc = ui.document:getToc()
+    local raw_toc = ui.document:getToc()
+    local toc = flattenTOC(raw_toc)
     local default_chapter_title = ui.loc and ui.loc:t("this_chapter") or "This Chapter"
     if not toc or #toc == 0 then
         logger.info("ChapterAnalyzer: No TOC, using visible text")
         return self:getVisibleTextReflowable(ui), default_chapter_title
     end
     
-    -- Find current chapter
+    -- Find current chapter: select the chapter with page <= current_pos closest to current_pos
     local current_chapter = nil
+    local max_chapter_page = -1
     local chapter_title = default_chapter_title
     
-    for i, chapter in ipairs(toc) do
-        if chapter.page and chapter.page <= current_pos then
-            current_chapter = chapter
-            chapter_title = chapter.title or default_chapter_title
-        elseif chapter.page then
-            break
+    for _, chapter in ipairs(toc) do
+        if chapter.page then
+            local p = tonumber(chapter.page)
+            if p and p <= current_pos and p >= max_chapter_page then
+                max_chapter_page = p
+                current_chapter = chapter
+                chapter_title = chapter.title or default_chapter_title
+            end
         end
     end
     
@@ -152,7 +220,7 @@ function ChapterAnalyzer:getVisibleTextReflowable(ui)
             logger.info("ChapterAnalyzer: Got text from getFullText")
             -- Limit size
             if #result > 100000 then
-                result = string.sub(result, 1, 100000)
+                result = utf8_sub(result, 1, 100000)
             end
             return result
         end
@@ -186,7 +254,8 @@ end
 -- Get text from page-based documents (PDF, DJVU)
 function ChapterAnalyzer:getPageBasedText(ui)
     -- Try to get chapter from TOC
-    local toc = ui.document:getToc()
+    local raw_toc = ui.document:getToc()
+    local toc = flattenTOC(raw_toc)
     if not toc or #toc == 0 then
         logger.info("ChapterAnalyzer: No TOC, using current page only")
         return self:getCurrentPageTextPDF(ui)
@@ -195,16 +264,15 @@ function ChapterAnalyzer:getPageBasedText(ui)
     -- Find current chapter based on page
     local current_page = ui.paging:getCurrentPage()
     local current_chapter = nil
-    local next_chapter = nil
+    local max_chapter_page = -1
     
-    for i, chapter in ipairs(toc) do
-        if chapter.page and chapter.page <= current_page then
-            current_chapter = chapter
-            if i < #toc then
-                next_chapter = toc[i + 1]
+    for _, chapter in ipairs(toc) do
+        if chapter.page then
+            local p = tonumber(chapter.page)
+            if p and p <= current_page and p >= max_chapter_page then
+                max_chapter_page = p
+                current_chapter = chapter
             end
-        elseif chapter.page then
-            break
         end
     end
     
@@ -405,6 +473,9 @@ function ChapterAnalyzer:getTextFromPageRange(ui, start_page, end_page, max_len)
         return nil
     else
         -- PDF: page-by-page extraction
+        if not ui.document.getPageText then
+            return nil
+        end
         local text = ""
         for page = start_page, end_page do
             local page_text = ui.document:getPageText(page) or ""
@@ -424,7 +495,7 @@ function ChapterAnalyzer:getTextFromPageRange(ui, start_page, end_page, max_len)
             end
             text = text .. page_text .. "\n"
             if #text >= max_len then
-                return text:sub(1, max_len)
+                return utf8_sub(text, 1, max_len)
             end
         end
         return #text > 0 and text or nil
@@ -454,31 +525,34 @@ function ChapterAnalyzer:getTextForAnalysis(ui, max_len, progress_callback, curr
             AIHelper:log("ChapterAnalyzer: Using exact target_xp for context boundary")
         end
         
-        -- Priority 2: Use getPageXPointer if provided and supported
-        if not current_xp and current_page and ui.document.getPageXPointer then
-            local total_pages = ui.document:getPageCount() or current_page
-            local safe_pos = math.min(current_page, total_pages)
-            -- If we are at the very end of the book, getPageXPointer might not get the absolute end, 
-            -- but safe_pos guarantees it won't throw out of bounds.
-            current_xp = ui.document:getPageXPointer(safe_pos)
-        end
-        -- Fallback to jumping if getPageXPointer is not available but we have a target pos
-        if not current_xp and current_page then
-            local total_pages = ui.document:getPageCount() or current_page
-            local safe_pos = math.min(current_page, total_pages)
-            
-            -- Save current position to jump back
-            local current_real_xp = ui.document:getXPointer()
-            if current_real_xp then
-                ui.document:gotoPage(safe_pos)
-                current_xp = ui.document:getXPointer()
-                ui.document:gotoXPointer(current_real_xp)
-            end
-        end
-        
-        -- Ultimate fallback to current screen top
-        if not current_xp then 
-            current_xp = ui.document:getXPointer()
+        if not current_xp then
+            pcall(function()
+                if not ui or not ui.document then return end
+                -- Priority 2: Use getPageXPointer if provided and supported
+                if current_page and ui.document.getPageXPointer then
+                    local total_pages = ui.document:getPageCount() or current_page
+                    local safe_pos = math.min(current_page, total_pages)
+                    current_xp = ui.document:getPageXPointer(safe_pos)
+                end
+                -- Fallback to jumping if getPageXPointer is not available but we have a target pos
+                if not current_xp and current_page then
+                    local total_pages = ui.document:getPageCount() or current_page
+                    local safe_pos = math.min(current_page, total_pages)
+                    
+                    -- Save current position to jump back
+                    local current_real_xp = ui.document:getXPointer()
+                    if current_real_xp then
+                        ui.document:gotoPage(safe_pos)
+                        current_xp = ui.document:getXPointer()
+                        ui.document:gotoXPointer(current_real_xp)
+                    end
+                end
+                
+                -- Ultimate fallback to current screen top
+                if not current_xp then 
+                    current_xp = ui.document:getXPointer()
+                end
+            end)
         end
         
         if not current_xp then 
@@ -488,6 +562,7 @@ function ChapterAnalyzer:getTextForAnalysis(ui, max_len, progress_callback, curr
         
         -- Optimization: Try to get start XPointer without jumping to avoid "white flash"
         local success, result = pcall(function()
+            if not ui or not ui.document then return "" end
             if progress_callback then progress_callback(0.1) end
             
             local start_xp = nil
@@ -495,29 +570,39 @@ function ChapterAnalyzer:getTextForAnalysis(ui, max_len, progress_callback, curr
                 AIHelper:log("ChapterAnalyzer: getTextForAnalysis - incremental mode from page " .. tostring(start_page))
                 
                 -- Cap the window: never look back more than 60 pages regardless of start_page.
-                -- getTextFromXPointers is synchronous and blocking; a large span freezes the UI
-                -- on long books (e.g. page 460 of a large EPUB).
+                -- If start_page is ahead of or equal to current_p, an incremental XPointer
+                -- range would be empty/reversed and can freeze the UI on massive extractions.
                 local current_p = current_page or 1
-                local max_lookback = 60
-                local capped_start = math.max(start_page, current_p - max_lookback)
-                if capped_start > start_page then
-                    AIHelper:log("ChapterAnalyzer: Capping incremental start_page from " .. tostring(start_page) .. " to " .. tostring(capped_start) .. " (60-page window)")
-                    start_page = capped_start
+                if start_page >= current_p then
+                    AIHelper:log("ChapterAnalyzer: start_page=" .. tostring(start_page)
+                        .. " >= current_page=" .. tostring(current_p)
+                        .. "; nothing new to fetch")
+                    return ""
+                else
+                    local max_lookback = 60
+                    local capped_start = math.max(start_page, current_p - max_lookback)
+                    if capped_start > start_page then
+                        AIHelper:log("ChapterAnalyzer: Capping incremental start_page from " .. tostring(start_page) .. " to " .. tostring(capped_start) .. " (60-page window)")
+                        start_page = capped_start
+                    end
                 end
 
-                -- Method 1: Use getPageXPointer (fast, no flash)
-                if ui.document.getPageXPointer then
-                    start_xp = ui.document:getPageXPointer(start_page)
+                if start_page then
+                    -- Method 1: Use getPageXPointer (fast, no flash)
+                    if ui.document.getPageXPointer then
+                        start_xp = ui.document:getPageXPointer(start_page)
+                    end
+                    
+                    -- Method 2: Fallback to jumping (causes flash, but only if Method 1 failed)
+                    if not start_xp then
+                        AIHelper:log("ChapterAnalyzer: Fallback to gotoPage for start XPointer")
+                        ui.document:gotoPage(start_page)
+                        start_xp = ui.document:getXPointer()
+                        ui.document:gotoXPointer(current_xp)
+                    end
                 end
-                
-                -- Method 2: Fallback to jumping (causes flash, but only if Method 1 failed)
-                if not start_xp then
-                    AIHelper:log("ChapterAnalyzer: Fallback to gotoPage for start XPointer")
-                    ui.document:gotoPage(start_page)
-                    start_xp = ui.document:getXPointer()
-                    ui.document:gotoXPointer(current_xp)
-                end
-            else
+            end
+            if not start_page or start_page <= 1 then
                 -- Limit window: at most 60 pages back to avoid blocking extraction
                 local current_p = current_page or (ui.getCurrentPage and ui:getCurrentPage()) or 1
                 local window_start = math.max(1, current_p - 60)
@@ -555,10 +640,20 @@ function ChapterAnalyzer:getTextForAnalysis(ui, max_len, progress_callback, curr
         end
     else
         -- For page-based documents (PDF), get text from a limited number of pages before current
+        if not ui.document.getPageText then
+            logger.warn("ChapterAnalyzer: getPageText not supported on ui.document")
+            return ""
+        end
         local current_pos = current_page or (ui.view and ui.view.state and ui.view.state.page) or 1
         local max_pages = 100 
         local calc_start_page = math.max(1, current_pos - max_pages)
         if start_page and start_page > 1 then
+            if start_page >= current_pos then
+                AIHelper:log("ChapterAnalyzer: start_page=" .. tostring(start_page)
+                    .. " >= current_pos=" .. tostring(current_pos)
+                    .. "; nothing new to fetch")
+                return ""
+            end
             calc_start_page = math.max(start_page, calc_start_page)
         end
         
@@ -566,11 +661,14 @@ function ChapterAnalyzer:getTextForAnalysis(ui, max_len, progress_callback, curr
         AIHelper:log("ChapterAnalyzer: Extracting PDF pages " .. tostring(calc_start_page) .. " to " .. tostring(current_pos))
         
         for page = calc_start_page, current_pos do
+            if not ui or not ui.document then break end
             if progress_callback and (page % 10 == 0) and current_pos > calc_start_page then
                 progress_callback(0.1 + (0.8 * (page - calc_start_page) / (current_pos - calc_start_page)))
             end
             
-            local page_text = ui.document:getPageText(page) or ""
+            local ok_page, page_text = pcall(function() return ui.document:getPageText(page) end)
+            if not ok_page then page_text = "" end
+            page_text = page_text or ""
             if type(page_text) == "table" then
                 local texts = {}
                 for _, block in ipairs(page_text) do
@@ -600,19 +698,46 @@ function ChapterAnalyzer:getTextForAnalysis(ui, max_len, progress_callback, curr
     return book_text
 end
 
--- Get highlights and notes for analysis
-function ChapterAnalyzer:getAnnotationsForAnalysis(ui)
+-- Get highlights and notes for analysis (filtered up to max_page to prevent future leaks)
+function ChapterAnalyzer:getAnnotationsForAnalysis(ui, max_page)
     local annotations_text = ""
+    if not max_page and ui then
+        if type(ui.getCurrentPage) == "function" then
+            pcall(function() max_page = ui:getCurrentPage() end)
+        elseif ui.document and type(ui.document.getCurrentPage) == "function" then
+            pcall(function() max_page = ui.document:getCurrentPage() end)
+        end
+    end
+    max_page = tonumber(max_page)
     
     -- Try to get annotations from the document/UI
     -- In KOReader, annotations are typically in ui.annotation.annotations
-    if ui.annotation and ui.annotation.annotations then
+    if ui and ui.annotation and ui.annotation.annotations then
         for _, annot in ipairs(ui.annotation.annotations) do
-            if annot.text and #annot.text > 0 then
-                annotations_text = annotations_text .. "Highlight: " .. annot.text .. "\n"
+            local annot_page = tonumber(annot.page)
+            if not annot_page and type(annot.page) == "string" and ui.document and type(ui.document.getPageFromXPointer) == "function" then
+                local ok, resolved = pcall(ui.document.getPageFromXPointer, ui.document, annot.page)
+                if ok then
+                    annot_page = tonumber(resolved)
+                end
             end
-            if annot.note and #annot.note > 0 then
-                annotations_text = annotations_text .. "Note: " .. annot.note .. "\n"
+            if not annot_page then
+                annot_page = tonumber(annot.pageno)
+                    or (type(annot.pos0) == "table" and tonumber(annot.pos0.page))
+            end
+            if not annot_page and type(annot.pos0) == "string" and ui.document and type(ui.document.getPageFromXPointer) == "function" then
+                local ok, resolved = pcall(ui.document.getPageFromXPointer, ui.document, annot.pos0)
+                if ok then
+                    annot_page = tonumber(resolved)
+                end
+            end
+            if not max_page or not annot_page or annot_page <= max_page then
+                if annot.text and #annot.text > 0 then
+                    annotations_text = annotations_text .. "Highlight: " .. annot.text .. "\n"
+                end
+                if annot.note and #annot.note > 0 then
+                    annotations_text = annotations_text .. "Note: " .. annot.note .. "\n"
+                end
             end
         end
     end
@@ -620,24 +745,150 @@ function ChapterAnalyzer:getAnnotationsForAnalysis(ui)
     return #annotations_text > 0 and annotations_text or nil
 end
 
+-- Subdivide oversized TOC entries (e.g. books with only "Parts" like Carrie, or chapters > 25 pages)
+-- into granular virtual segments for sequential Story Arc prefetching.
+function ChapterAnalyzer:expandOversizedTocChapters(toc, total_pages, max_pages_per_segment)
+    if not toc or #toc == 0 then return {} end
+    max_pages_per_segment = max_pages_per_segment or 25
+    total_pages = total_pages or 0
+
+    local expanded = {}
+    local global_toc_index = 1
+
+    for i, ch in ipairs(toc) do
+        local next_page = nil
+        for j = i + 1, #toc do
+            if toc[j] and toc[j].page and toc[j].page > (ch.page or 0) then
+                next_page = toc[j].page
+                break
+            end
+        end
+        if not next_page and total_pages > (ch.page or 0) then
+            next_page = total_pages + 1
+        end
+
+        local page_span = (ch.page and next_page and next_page > ch.page) and (next_page - ch.page) or 0
+        if page_span > max_pages_per_segment then
+            local num_parts = math.ceil(page_span / max_pages_per_segment)
+            local pages_per_part = math.ceil(page_span / num_parts)
+            for part = 1, num_parts do
+                local seg_start = ch.page + (part - 1) * pages_per_part
+                local seg_end = math.min(next_page - 1, seg_start + pages_per_part - 1)
+                local sub_ch = {
+                    title = string.format("%s (%d/%d)", ch.title or "Chapter", part, num_parts),
+                    parent_title = ch.title,
+                    page = seg_start,
+                    end_page = seg_end,
+                    toc_index = global_toc_index,
+                    depth = ch.depth,
+                    is_virtual_segment = true,
+                    xpointer = (part == 1 and ch.xpointer) or nil,
+                }
+                table.insert(expanded, sub_ch)
+                global_toc_index = global_toc_index + 1
+            end
+        else
+            local cloned = {
+                title = ch.title,
+                page = ch.page,
+                end_page = next_page and (next_page - 1) or nil,
+                toc_index = global_toc_index,
+                depth = ch.depth,
+                xpointer = ch.xpointer,
+            }
+            table.insert(expanded, cloned)
+            global_toc_index = global_toc_index + 1
+        end
+    end
+
+    return expanded
+end
+
+-- Get bounded text for a single chapter (#150 & #131 sequential pipeline)
+function ChapterAnalyzer:getSingleChapterText(ui, chapter, next_chapter, current_page, max_len)
+    if not ui or not ui.document or not chapter then return "" end
+    max_len = max_len or 40000
+
+    -- If reader is inside this chapter and spoiler protection is needed, strictly truncate to current page
+    if current_page and chapter.page and chapter.page <= current_page then
+        local next_page = chapter.end_page or (next_chapter and next_chapter.page)
+        if not next_page or next_page > current_page then
+            local end_page = self:getEndPageForCurrentPage(ui, current_page)
+            return self:getTextFromPageRange(ui, chapter.page, end_page, max_len) or ""
+        end
+    end
+
+    -- Explicit page bounds (e.g. virtual segment from expandOversizedTocChapters)
+    if chapter.end_page and chapter.page then
+        local txt = self:getTextFromPageRange(ui, chapter.page, chapter.end_page, max_len)
+        if txt and #txt > 0 then return txt end
+    end
+
+    -- Reflowable document: extract bounded range between XPointers
+    if ui.document.getTextFromXPointers and chapter.xpointer then
+        local end_xp = next_chapter and next_chapter.xpointer
+        if not end_xp and ui.document.getEndXPointer then
+            end_xp = ui.document:getEndXPointer()
+        end
+        if end_xp then
+            local txt = ui.document:getTextFromXPointers(chapter.xpointer, end_xp)
+            if txt and #txt > 0 then
+                if #txt > max_len then return utf8_sub(txt, 1, max_len) end
+                return txt
+            end
+        end
+    end
+
+    -- Fallback to page range
+    if chapter.page then
+        local end_page = chapter.end_page or (next_chapter and next_chapter.page and (next_chapter.page - 1))
+        if not end_page or end_page < chapter.page then end_page = chapter.page + 30 end
+        local txt = self:getTextFromPageRange(ui, chapter.page, end_page, max_len)
+        if txt and #txt > 0 then return txt end
+    end
+
+    -- Last resort XPointer fallback
+    if ui.document.getTextFromXPointer and chapter.xpointer then
+        local txt = ui.document:getTextFromXPointer(chapter.xpointer) or ""
+        if #txt > max_len then return utf8_sub(txt, 1, max_len) end
+        return txt
+    end
+
+    return ""
+end
+
 -- Get detailed samples (Start/Mid/End) from each chapter
-function ChapterAnalyzer:getDetailedChapterSamples(ui, max_chapters, total_limit, is_full_book, start_page, known_chapters)
+function ChapterAnalyzer:getDetailedChapterSamples(ui, max_chapters, total_limit, is_full_book, start_page, known_chapters, resolved_current_page)
     if not ui or not ui.document then return nil, nil end
     
-    local toc = ui.document:getToc()
+    local raw_toc
+    pcall(function()
+        if ui.document and ui.document.getToc then
+            raw_toc = ui.document:getToc()
+        end
+    end)
+    local toc = flattenTOC(raw_toc)
     if not toc or #toc == 0 then 
         logger.info("ChapterAnalyzer: No TOC found for detailed sampling")
         return nil, nil 
     end
     
-    local current_page = nil
+    local current_page = resolved_current_page
     if not is_full_book then
-        if ui.view and ui.view.state and ui.view.state.page then
+        if current_page then
+            -- The fetch pipeline resolves the page once and passes it through.
+            -- Do not mix that value with view/rolling state, which can use a
+            -- different pagination coordinate system for reflowable books.
+        elseif type(ui.getCurrentPage) == "function" then
+            local ok, pg = pcall(function() return ui:getCurrentPage() end)
+            if ok and pg then current_page = pg end
+        elseif ui.view and ui.view.state and ui.view.state.page then
             current_page = ui.view.state.page
         elseif ui.rolling and ui.rolling.current_page then
             current_page = ui.rolling.current_page
-        elseif ui.paging and ui.paging.getCurrentPage then
-            current_page = ui.paging:getCurrentPage()
+        elseif ui.paging and type(ui.paging.getCurrentPage) == "function" then
+            local ok, pg = pcall(function() return ui.paging:getCurrentPage() end)
+            if ok and pg then current_page = pg end
         end
     end
     
@@ -672,38 +923,47 @@ function ChapterAnalyzer:getDetailedChapterSamples(ui, max_chapters, total_limit
     local chapter_titles = {}
     if toc and #toc > 0 then
         for i, chapter in ipairs(toc) do
-            if not is_full_book and current_page and chapter.page and chapter.page > current_page then
-                break
-            end
-            
-            -- Skip non-narrative chapters
-            if isNonNarrative(chapter.title) then
-                AIHelper:log("ChapterAnalyzer: Skipping non-narrative chapter: " .. (chapter.title or tostring(i)))
+            local ch_page = tonumber(chapter.page)
+            if not is_full_book and current_page and ch_page and ch_page > current_page then
+                -- Skip chapters past current_page without breaking (since TOC items may not be strictly page-ordered)
             else
-                local skip = false
-                if start_page and not is_full_book then
-                    local next_chapter_page = toc[i+1] and toc[i+1].page or math.huge
-                    if next_chapter_page <= start_page then
-                        -- ONLY skip if it's already in our data
-                        if known_chapters then
-                            local norm_title = normalize(chapter.title)
-                            if known_chapters[norm_title] then
+                -- Skip non-narrative chapters
+                if isNonNarrative(chapter.title) then
+                    AIHelper:log("ChapterAnalyzer: Skipping non-narrative chapter: " .. (chapter.title or tostring(i)))
+                else
+                    local skip = false
+                    if start_page and not is_full_book then
+                        -- Scan forward for the next TOC entry with a valid page number
+                        local next_chapter_page = math.huge
+                        for j = i + 1, #toc do
+                            local np = tonumber(toc[j].page)
+                            if np then
+                                next_chapter_page = np
+                                break
+                            end
+                        end
+                        if next_chapter_page <= start_page then
+                            -- ONLY skip if it's already in our data
+                            if known_chapters then
+                                local norm_title = normalize(chapter.title)
+                                if known_chapters[norm_title] then
+                                    skip = true
+                                end
+                            else
+                                -- Fallback to old behavior if no list provided
                                 skip = true
                             end
-                        else
-                            -- Fallback to old behavior if no list provided
-                            skip = true
                         end
                     end
-                end
-                
-                if not skip then
-                    if #active_chapters >= max_chapters then break end
-                    chapter.toc_index = i
-                    table.insert(active_chapters, chapter)
-                    table.insert(chapter_titles, chapter.title or tostring(i))
-                else
-                    AIHelper:log("ChapterAnalyzer: Skipping already-fetched chapter: " .. (chapter.title or tostring(i)))
+                    
+                    if not skip then
+                        if #active_chapters >= max_chapters then break end
+                        chapter.toc_index = i
+                        table.insert(active_chapters, chapter)
+                        table.insert(chapter_titles, chapter.title or tostring(i))
+                    else
+                        AIHelper:log("ChapterAnalyzer: Skipping already-fetched chapter: " .. (chapter.title or tostring(i)))
+                    end
                 end
             end
         end
@@ -747,6 +1007,7 @@ function ChapterAnalyzer:getDetailedChapterSamples(ui, max_chapters, total_limit
         AIHelper:log("ChapterAnalyzer: Sampling " .. #active_chapters .. " chapters with " .. per_chapter_budget .. " chars each.")
         
         for i, chapter in ipairs(active_chapters) do
+            if not ui or not ui.document then break end
             local is_current_chapter = false
             if not is_full_book and current_page and chapter.page and chapter.page <= current_page then
                 local next_chapter = toc[chapter.toc_index + 1]
@@ -756,23 +1017,37 @@ function ChapterAnalyzer:getDetailedChapterSamples(ui, max_chapters, total_limit
             end
 
             local success, chapter_text = pcall(function()
+                if not ui or not ui.document then return "" end
                 if is_current_chapter then
-                    return self:getTextFromPageRange(ui, chapter.page, current_page + 1, total_limit)
+                    local end_page = self:getEndPageForCurrentPage(ui, current_page)
+                    return self:getTextFromPageRange(ui, chapter.page, end_page, total_limit)
+                elseif ui.document.getTextFromXPointers and chapter.xpointer then
+                    -- Bounded chapter extraction (#150: prevent multi-chapter DocFragment leaks)
+                    local next_ch = toc[chapter.toc_index + 1]
+                    local end_xp = next_ch and next_ch.xpointer
+                    if not end_xp and ui.document.getEndXPointer then
+                        end_xp = ui.document:getEndXPointer()
+                    end
+                    if end_xp then
+                        local txt = ui.document:getTextFromXPointers(chapter.xpointer, end_xp)
+                        if txt and #txt > 0 then return txt end
+                    end
+                    return (ui.document.getTextFromXPointer and ui.document:getTextFromXPointer(chapter.xpointer)) or ""
                 elseif ui.document.getTextFromXPointer and chapter.xpointer then
-                    -- EPUB: Usually returns the full text of the chapter file
+                    -- EPUB fallback
                     return ui.document:getTextFromXPointer(chapter.xpointer)
                 end
                 return ""
             end)
             
             if success and chapter_text and #chapter_text > 100 then
-                local start_txt = chapter_text:sub(1, sample_len)
+                local start_txt = utf8_sub(chapter_text, 1, sample_len)
                 local mid_start = math.max(1, math.floor(#chapter_text / 2) - math.floor(sample_len / 2))
-                local mid_txt = chapter_text:sub(mid_start, mid_start + sample_len)
-                local end_txt = chapter_text:sub(-sample_len)
+                local mid_txt = utf8_sub(chapter_text, mid_start, mid_start + sample_len)
+                local end_txt = utf8_sub(chapter_text, -sample_len, -1)
                 
                 table.insert(samples, string.format(
-                    "CHAPTER [%s]:\n[START]: %s\n[MID]: %s\n[END]: %s",
+                    "CHAPTER [%s]:\n[EXCERPT_START]: %s\n[EXCERPT_MID]: %s\n[EXCERPT_END]: %s",
                     chapter.title or tostring(i),
                     start_txt, mid_txt, end_txt
                 ))
@@ -780,16 +1055,25 @@ function ChapterAnalyzer:getDetailedChapterSamples(ui, max_chapters, total_limit
         end
     else
         -- NO TOC FALLBACK: Even sampling across the book
-        local max_range = (is_full_book or not current_page) and ui.document:getPageCount() or current_page
+        local max_range = 0
+        pcall(function()
+            if ui and ui.document then
+                max_range = (is_full_book or not current_page) and ui.document:getPageCount() or current_page
+            end
+        end)
         if max_range and max_range > 0 then
             local num_sections = math.min(20, max_range)
             local step = math.floor(max_range / num_sections)
-            AIHelper:log("ChapterAnalyzer: No TOC found. Using even sampling across " .. num_sections .. " sections.")
+            local log_msg = (toc and #toc > 0)
+                and ("ChapterAnalyzer: No un-fetched chapters found up to page " .. tostring(current_page) .. ". Using even sampling across " .. num_sections .. " sections.")
+                or ("ChapterAnalyzer: No TOC found. Using even sampling across " .. num_sections .. " sections.")
+            AIHelper:log(log_msg)
             
             for i = 1, num_sections do
+                if not ui or not ui.document then break end
                 local p = (i - 1) * step + 1
                 local success, section_text = pcall(function()
-                    if ui.document.getPageText then
+                    if ui and ui.document and ui.document.getPageText then
                         return ui.document:getPageText(p)
                     end
                     return ""
@@ -798,7 +1082,7 @@ function ChapterAnalyzer:getDetailedChapterSamples(ui, max_chapters, total_limit
                 if success and section_text and #section_text > 100 then
                     table.insert(samples, string.format(
                         "SECTION [%d] (Near Page %d):\n%s",
-                        i, p, section_text:sub(1, per_chapter_budget)
+                        i, p, utf8_sub(section_text, 1, per_chapter_budget)
                     ))
                     table.insert(chapter_titles, "Section " .. i)
                 end
@@ -865,7 +1149,7 @@ local function extractSentenceSnippet(text, match_pos, max_len)
         sent_end = math.min(sent_end, match_pos + half)
     end
 
-    return text:sub(sent_start, sent_end):gsub("^%s+", ""):gsub("%s+$", "")
+    return utf8_sub(text, sent_start, sent_end):gsub("^%s+", ""):gsub("%s+$", "")
 end
 
 
@@ -956,12 +1240,22 @@ function ChapterAnalyzer:findMentionsInChapter(ui, entity, toc_entry, next_toc_e
 
     -- Count occurrences of a needle in text_lower (used for frequency check)
     local function countIn(needle)
+        if not needle or needle == "" then return 0 end
         local escaped = needle:gsub("[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%1")
         local pattern = escaped
-        if #needle < 4 then
+        local starts_w = needle:sub(1, 1):match("%w") ~= nil
+        local ends_w = needle:sub(-1):match("%w") ~= nil
+        if #needle < 4 and starts_w and ends_w then
             pattern = "%f[%w]" .. escaped .. "%f[%W]"
         end
-        local _, n = text_lower:gsub(pattern, "")
+        local n = 0
+        local init = 1
+        while true do
+            local s, e = text_lower:find(pattern, init)
+            if not s then break end
+            n = n + 1
+            init = math.max(e + 1, s + 1)
+        end
         return n
     end
 
@@ -1104,16 +1398,61 @@ function ChapterAnalyzer:findMentionsInChapter(ui, entity, toc_entry, next_toc_e
         end
     end
 
+    -- 4. Declined forms (Slovak/Czech): also match "Petra"/"Petrovi" for "Peter",
+    -- "Bratislave" for "Bratislava", etc.
+    if xray_utils:usesInflection(self.plugin or { ui = ui, ai_helper = AIHelper }) then
+        local base_count = #terms
+        for i = 1, base_count do
+            local t = terms[i]
+            if not t.s:find("[%s%-]") then
+                for _, stem in ipairs(xray_utils:inflectionStems(t.s)) do
+                    local exists = false
+                    for _, other in ipairs(terms) do
+                        if other.inflect and other.s == stem.s then exists = true; break end
+                    end
+                    if not exists then
+                        table.insert(terms, { s = stem.s, l = #stem.s, inflect = stem })
+                    end
+                end
+            end
+        end
+    end
+
     local pos = 1
+
+    -- Next match of a term at or after `from`; declined forms also need a valid suffix.
+    local function findTerm(t, from)
+        if not t.pattern then return text_lower:find(t.s, from, true) end
+        if not t.inflect then return text_lower:find(t.pattern, from) end
+        while true do
+            local s, e = text_lower:find(t.pattern, from)
+            if not s then return nil end
+            if xray_utils:isInflectionSuffix(t.inflect, text_lower:sub(s + #t.s, e)) then return s end
+            from = s + 1
+        end
+    end
 
     -- Pre-calculate the first match position for each term.
     -- Enforce strict word boundaries for all single-word terms (no spaces or hyphens)
     -- to prevent substring matches (e.g. "flow" matching "airflow" or "flower").
     for _, t in ipairs(terms) do
         local is_single_word = not t.s:find("[%s%-]")
-        if is_single_word then
+        if t.inflect then
+            -- Whole word = stem + a short declension suffix (UTF-8 letters count as word bytes)
             local safe_s = t.s:gsub("([%(%)%.%%%+%-%*%?%[%^%$])", "%%%1")
-            t.pattern = "%f[%w]" .. safe_s .. "%f[%W]"
+            t.pattern = "%f[%a\128-\255]" .. safe_s
+                .. string.rep("[%a\128-\255]?", t.inflect.max or xray_utils.INFLECTION_MAX_SUFFIX)
+                .. "%f[^%a\128-\255]"
+            t.next_p = findTerm(t, pos)
+        elseif is_single_word then
+            local safe_s = t.s:gsub("([%(%)%.%%%+%-%*%?%[%^%$])", "%%%1")
+            local starts_w = safe_s:sub(1, 1):match("%w") ~= nil
+            local ends_w = safe_s:sub(-1):match("%w") ~= nil
+            if starts_w and ends_w then
+                t.pattern = "%f[%w]" .. safe_s .. "%f[%W]"
+            else
+                t.pattern = safe_s
+            end
             t.next_p = text_lower:find(t.pattern, pos)
         else
             t.next_p = text_lower:find(t.s, pos, true)
@@ -1157,16 +1496,12 @@ function ChapterAnalyzer:findMentionsInChapter(ui, entity, toc_entry, next_toc_e
             snippet = extractSentenceSnippet(raw_text, match_pos, 300),
         })
         
-        pos = match_pos + best_term.l
+        pos = match_pos + math.max(1, best_term.l or 1)
         
         -- Update ONLY the term we just found. Others are still valid if their next_p >= pos.
         for _, t in ipairs(terms) do
             if not t.next_p or t.next_p < pos then
-                if t.pattern then
-                    t.next_p = text_lower:find(t.pattern, pos)
-                else
-                    t.next_p = text_lower:find(t.s, pos, true)
-                end
+                t.next_p = findTerm(t, pos)
             end
         end
 
@@ -1218,6 +1553,7 @@ function ChapterAnalyzer:scanMentionsAsync(ui, entity, toc, min_page, max_page, 
     
     -- Cooperative multitasking using Coroutines
     local scan_co = coroutine.create(function()
+        local last_progress_time = 0
         for i = 1, total_chapters do
             if cancel_handle._cancelled then break end
 
@@ -1238,41 +1574,50 @@ function ChapterAnalyzer:scanMentionsAsync(ui, entity, toc, min_page, max_page, 
                     coroutine.yield()
                 end)
                 
-                -- Filter out mentions that pass max_page or are before min_page
+                -- Filter out mentions that pass max_page or are before min_page (#150: strict boundary without overscan)
                 for _, m in ipairs(chapter_mentions) do
-                    if not (max_page and m.page and m.page > (max_page + 5)) and not (min_page and m.page and m.page <= min_page) then
+                    if not (max_page and m.page and m.page > max_page) and not (min_page and m.page and m.page <= min_page) then
                         table.insert(mentions, m)
                     end
                 end
 
-                if on_progress then
+                local now = os.clock()
+                if on_progress and (now - last_progress_time >= 0.5 or i == total_chapters) then
+                    last_progress_time = now
                     on_progress(mentions, i, total_chapters)
                 end
             end
 
-            -- Force GC every chapter to keep memory pressure low
-            collectgarbage("collect")
+            -- Incremental GC step to keep memory bounded without freezing the event loop
+            collectgarbage("step", 100)
             
             -- Yield after each chapter
             coroutine.yield()
         end
         
-        if on_complete then on_complete(mentions) end
+        collectgarbage("collect")
+
+        if on_complete and not cancel_handle._cancelled then 
+            on_complete(mentions) 
+        end
     end)
 
     local function resumeScan()
-        if cancel_handle._cancelled then return end
+        if cancel_handle._cancelled or not ui or not ui.document then return end
         
         local ok, err = coroutine.resume(scan_co)
         if not ok then
             logger.error("XRayPlugin: Mentions scan error:", err)
-            if on_complete then on_complete(mentions) end
+            if on_complete and not cancel_handle._cancelled then on_complete(mentions) end
             return
         end
 
         if coroutine.status(scan_co) ~= "dead" then
-            -- Schedule next chunk
-            local delay = 0.01
+            -- Schedule next chunk with device-aware delay
+            local delay = 0.02
+            if xray_utils and xray_utils.isLowPowerForScan and xray_utils:isLowPowerForScan() then
+                delay = 0.06
+            end
             UIManager:scheduleIn(delay, resumeScan)
         end
     end

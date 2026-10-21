@@ -2,13 +2,30 @@
 
 local UIManager = require("ui/uimanager")
 local Menu = require("ui/widget/menu")
-local Screen = require("device").screen
+local Device = require("device")
+local Screen = Device.screen
 local Font = require("ui/font")
 local ButtonDialog = require("ui/widget/buttondialog")
 local Event = require("ui/event")
 
 local plugin_path = ((...) or ""):match("(.-)[^%.]+$") or ""
 local XRayConfig = require(plugin_path .. "xray_config")
+
+local function safe_utf8_truncate(s, max_bytes)
+    if not s or #s <= max_bytes then return s or "" end
+    local out, i, len = {}, 1, #s
+    while i <= len do
+        local lead = s:byte(i)
+        local width = (lead < 0x80 and 1) or (lead < 0xE0 and 2)
+            or (lead < 0xF0 and 3) or (lead < 0xF5 and 4) or 1
+        if (i + width - 1) > max_bytes then
+            break
+        end
+        out[#out + 1] = s:sub(i, i + width - 1)
+        i = i + width
+    end
+    return table.concat(out)
+end
 
 local M = {}
 
@@ -35,7 +52,8 @@ function M:showHighlightOverlay(boxes)
             end
         })
         UIManager:setDirty(self.ui.view.dialog, "ui")
-        if UIManager and type(UIManager.forceRePaint) == "function" then
+        local is_pb = Device and Device.isPocketBook and Device:isPocketBook()
+        if not is_pb and UIManager and type(UIManager.forceRePaint) == "function" then
             UIManager:forceRePaint()
         end
     end
@@ -144,12 +162,16 @@ end
 -- Removed background scanning functions
 
 function M:saveMentionsToCache()
+    if self.destroyed or not self.ui or not self.ui.document then return end
+    local doc_file = self.ui.document.file
+    if not doc_file then return end
+
     if not self.cache_manager then
         self.cache_manager = require(plugin_path .. "xray_cachemanager"):new()
     end
     
     if not self.book_data then
-        self.book_data = self.cache_manager:loadCache(self.ui.document.file) or {}
+        self.book_data = self.cache_manager:loadCache(doc_file) or {}
     end
     local updated = self.book_data
     
@@ -170,11 +192,15 @@ function M:saveMentionsToCache()
         updated.author_info = self.author_info
     end
 
-    self.cache_manager:asyncSaveCache(self.ui.document.file, updated)
+    self.cache_manager:asyncSaveCache(doc_file, updated)
 end
 
 function M:showMentionsForEntity(entity)
+    if self.destroyed or not self.ui or not self.ui.document then return end
     if not entity then return end
+    if not self.return_page_origin then
+        self.return_page_origin = (self.getCurrentPage and self:getCurrentPage()) or _getCurrentPage(self)
+    end
     local name = entity.name or "???"
     if (self.active_mention_scan and self.active_mention_scan.entity_name == name) then
         self:showMentionsMenu(entity); return
@@ -185,10 +211,8 @@ function M:showMentionsForEntity(entity)
         self.active_mention_scan.cancel_handle:cancel()
         self.active_mention_scan = nil
     end
-    if not self.ui or not self.ui.document then return end
-    if not self.chapter_analyzer then self.chapter_analyzer = require(plugin_path .. "xray_chapteranalyzer"):new() end
-    
-    local toc = self.ui.document:getToc() or {}
+    local utils = require(plugin_path .. "xray_utils")
+    local toc = utils:flattenTOC(self.ui and self.ui.document and self.ui.document.getToc and self.ui.document:getToc())
     local spoiler_free = (self.ai_helper and self.ai_helper.settings and self.ai_helper.settings.spoiler_setting or "spoiler_free") == "spoiler_free"
     local max_page = spoiler_free and _getCurrentPage(self) or nil
     
@@ -208,6 +232,11 @@ function M:showMentionsForEntity(entity)
     if not needs_scan then
         self:showMentionsMenu(entity)
         return
+    end
+
+    if not self.chapter_analyzer then
+        local ChapterAnalyzer = require(plugin_path .. "xray_chapteranalyzer")
+        self.chapter_analyzer = ChapterAnalyzer:new{ plugin = self }
     end
 
     self.active_mention_scan = { entity_name = name, chapter_idx = 0, total_chapters = #toc, cancel_handle = nil }
@@ -239,7 +268,16 @@ end
 function M:buildMentionsMenuItems(entity)
     local items = {}
     local name = entity.name or "???"
-    local mentions = entity.mentions or {}
+    local raw_mentions = entity.mentions or {}
+    local is_spoiler_free = (self.ai_helper and self.ai_helper.settings and self.ai_helper.settings.spoiler_setting or "spoiler_free") == "spoiler_free"
+    local cur_page = _getCurrentPage(self)
+    local mentions = {}
+    for _, m in ipairs(raw_mentions) do
+        local p = tonumber(m.page)
+        if not is_spoiler_free or not cur_page or not p or p <= cur_page then
+            table.insert(mentions, m)
+        end
+    end
     local is_scanning = self.active_mention_scan and self.active_mention_scan.entity_name == name
     
     if is_scanning then
@@ -274,7 +312,8 @@ function M:buildMentionsMenuItems(entity)
     for _, m in ipairs(mentions) do
         local pg = m.page
         local snippet = m.snippet or ""
-        if #snippet > 100 then snippet = snippet:sub(1, 100):gsub("%s%S*$", "") .. "…" end        table.insert(items, {
+        if #snippet > 100 then snippet = safe_utf8_truncate(snippet, 100):gsub("%s%S*$", "") .. "…" end
+        table.insert(items, {
             text = "p." .. tostring(pg) .. " \xE2\x80\x94 " .. (m.chapter or "") .. ((snippet ~= "") and ("\n" .. snippet) or ""),
             keep_menu_open = true,
             callback = function()
@@ -299,10 +338,30 @@ end
 
 function M:updateMentionsMenuInPlace(entity)
     if not self.mentions_menu then return end
-    local items = self:buildMentionsMenuItems(entity)
-    local name = entity.name or "???"
-    local title = (self.loc:t("mentions_title") or "Mentions: %s"):format(name)
-    if self.mentions_menu.switchItemTable then pcall(function() self.mentions_menu:switchItemTable(title, items) end) end
+    if self.mentions_menu.raw_items ~= nil then
+        self.mentions_menu.entity = entity
+        self.mentions_menu.raw_items = entity.mentions or {}
+        local is_scanning = self.active_mention_scan and self.active_mention_scan.entity_name == (entity and entity.name)
+        if is_scanning then
+            local now = os.clock()
+            if not self._last_mentions_ui_rebuild or (now - self._last_mentions_ui_rebuild >= 0.5) then
+                self._last_mentions_ui_rebuild = now
+                self.mentions_menu:prepareItems()
+                self.mentions_menu:buildUI()
+                UIManager:setDirty(self.mentions_menu, "ui")
+            end
+        else
+            self._last_mentions_ui_rebuild = nil
+            self.mentions_menu:prepareItems()
+            self.mentions_menu:buildUI()
+            UIManager:setDirty(self.mentions_menu, "ui")
+        end
+    elseif self.mentions_menu.switchItemTable then
+        local items = self:buildMentionsMenuItems(entity)
+        local name = entity.name or "???"
+        local title = (self.loc:t("mentions_title") or "Mentions: %s"):format(name)
+        pcall(function() self.mentions_menu:switchItemTable(title, items) end)
+    end
 end
 
 function M:showMentionsMenu(entity)
@@ -310,21 +369,28 @@ function M:showMentionsMenu(entity)
     
     -- Unconditionally clear any existing menu to prevent stale states
     if self.mentions_menu then
-        pcall(function() UIManager:close(self.mentions_menu) end)
+        local m = self.mentions_menu
         self.mentions_menu = nil
+        pcall(function() UIManager:close(m, "ui") end)
     end
-    local title_tmpl = self.loc:t("mentions_title")
-    if title_tmpl == "mentions_title" then title_tmpl = "Mentions: %s" end
-    
-    self.mentions_menu = Menu:new{
-        title = title_tmpl:format(entity.name or "???"),
-        item_table = self:buildMentionsMenuItems(entity),
-        is_borderless = true,
-        width = Screen:getWidth(),
-        height = Screen:getHeight(),
-        on_close_callback = function() self.mentions_menu = nil end,
+
+    local EntityListOverlay = require(plugin_path .. "xray_entity_list")
+    self.mentions_menu = EntityListOverlay:new{
+        mode = "mentions",
+        entity = entity,
+        raw_items = entity.mentions or {},
+        plugin = self,
+        modal = true,
+        covers_fullscreen = true,
+        on_close_callback = function()
+            if self.active_mention_scan and self.active_mention_scan.cancel_handle then
+                self.active_mention_scan.cancel_handle:cancel()
+                self.active_mention_scan = nil
+            end
+            self.mentions_menu = nil
+        end,
     }
-    UIManager:show(self.mentions_menu)
+    UIManager:show(self.mentions_menu, "ui")
 end
 
 function M:highlightMentionsOnPage(page, entity)
@@ -482,6 +548,9 @@ function M:showReturnBanner(return_page, entity, mentions, current_page)
     if self.return_banner then UIManager:close(self.return_banner); self.return_banner = nil end
 
     local plugin = self
+    local ret_pg = return_page or plugin.return_page_origin or (plugin.getCurrentPage and plugin:getCurrentPage()) or _getCurrentPage(plugin)
+    plugin.return_page_origin = ret_pg
+
     local entity_name = type(entity) == "table" and entity.name or tostring(entity)
     local title = (self.loc:t("mentions_at_location") or "Mention: %s"):format(entity_name)
     
@@ -506,13 +575,13 @@ function M:showReturnBanner(return_page, entity, mentions, current_page)
             callback = function()
                 if not prev_enabled then return end
                 local prev_pg = unique_pages[current_pg_idx - 1]
-                plugin.pending_return_banner = { return_page = return_page, entity = entity, mentions = mentions }
+                plugin.pending_return_banner = { return_page = ret_pg, entity = entity, mentions = mentions }
                 plugin:_doReturnJump(prev_pg)
             end,
         },
         {
             text = (self.loc:t("back_to_reading") or "Back"),
-            callback = function() plugin:_doReturnJump(return_page) end,
+            callback = function() plugin:_doReturnJump(ret_pg) end,
         },
         {
             text = "\xE2\x9C\x95", -- Close icon
@@ -527,7 +596,7 @@ function M:showReturnBanner(return_page, entity, mentions, current_page)
             callback = function()
                 if not next_enabled then return end
                 local next_pg = unique_pages[current_pg_idx + 1]
-                plugin.pending_return_banner = { return_page = return_page, entity = entity, mentions = mentions }
+                plugin.pending_return_banner = { return_page = ret_pg, entity = entity, mentions = mentions }
                 plugin:_doReturnJump(next_pg)
             end,
         },
@@ -604,17 +673,126 @@ function M:showReturnBanner(return_page, entity, mentions, current_page)
     end
 end
 
-function M:_doReturnJump(return_page)
-    if not return_page then return end
+function M:showImageReturnBanner(return_page, image_entry, current_page)
+    if self.return_banner then UIManager:close(self.return_banner); self.return_banner = nil end
+
+    local plugin = self
+    local ret_pg = return_page or plugin.return_page_origin or (plugin.getCurrentPage and plugin:getCurrentPage()) or _getCurrentPage(plugin)
+    plugin.return_page_origin = ret_pg
+
+    local image_title = (image_entry and image_entry.title) or (self.loc and self.loc:t("illustration") or "Illustration")
+    local title = image_title
+    if current_page and tonumber(current_page) then
+        title = string.format("%s · Page %d", image_title, tonumber(current_page))
+    end
+
+    local buttons = {{
+        {
+            text = (self.loc and self.loc:t("back_to_reading") or "Back to Reading"),
+            callback = function() plugin:_doReturnJump(ret_pg) end,
+        },
+        {
+            text = (self.loc and self.loc:t("menu_images") or "Images & Maps"),
+            callback = function()
+                UIManager:nextTick(function()
+                    if plugin.resumeImagesFeature then
+                        plugin:resumeImagesFeature()
+                    elseif plugin.showImages then
+                        plugin:showImages()
+                    end
+                end)
+            end,
+        },
+        {
+            text = "\xE2\x9C\x95", -- Close icon
+            callback = function()
+                UIManager:nextTick(function()
+                    if plugin.return_banner then UIManager:close(plugin.return_banner) end
+                end)
+            end,
+        },
+    }}
+
+    self.return_banner = ButtonDialog:new{
+        title = title,
+        buttons = buttons,
+        is_borderless = true,
+        width = Screen:getWidth(),
+        show_close_button = false,
+    }
+
+    self.return_banner.onCloseWidget = function(this)
+        UIManager:setDirty(nil, function()
+            return "flashui", this.movable.dimen
+        end)
+        plugin.return_banner = nil
+        plugin.return_page_origin = nil
+    end
+
+    local bottom_offset = 32
+    self.return_banner.recenter = function(this)
+        if this.movable and this.movable.dimen then
+            this.movable.dimen.x = 0
+            this.movable.dimen.y = Screen:getHeight() - this.movable.dimen.h - bottom_offset
+        end
+        this.dimen = this.movable and this.movable.dimen
+    end
+
+    if self.return_banner[1] then
+        self.return_banner[1].paintTo = function(this, bb, x, y)
+            local content_size = this[1]:getSize()
+            local x_pos = x + math.floor((this.dimen.w - content_size.w) / 2)
+            local y_pos = y + this.dimen.h - content_size.h - bottom_offset
+            this[1]:paintTo(bb, x_pos, y_pos)
+        end
+    end
+
+    UIManager:show(self.return_banner)
+    local is_pb = Device and Device.isPocketBook and Device:isPocketBook()
+    if not is_pb and UIManager and type(UIManager.forceRePaint) == "function" then
+        UIManager:forceRePaint()
+    end
+
     self.is_programmatic_navigation = true
-    if self.return_banner then UIManager:close(self.return_banner); self.return_banner = nil; self.return_page_origin = nil end
+    if UIManager and type(UIManager.scheduleIn) == "function" then
+        UIManager:scheduleIn(0.5, function()
+            self.is_programmatic_navigation = nil
+        end)
+    else
+        self.is_programmatic_navigation = nil
+    end
+end
+
+function M:_doReturnJump(return_page)
+    local target_page = return_page or self.return_page_origin or (self.getCurrentPage and self:getCurrentPage()) or (self.last_pageno or 1)
+    if not target_page then return end
+    self.is_programmatic_navigation = true
+    if self.return_banner then
+        local banner = self.return_banner
+        self.return_banner = nil
+        self.return_page_origin = nil
+        pcall(function() UIManager:close(banner) end)
+    else
+        self.return_page_origin = nil
+    end
     self:clearHighlightOverlay()
     
     -- Sync repaint to clear screen boxes before transitioning page
     if UIManager and type(UIManager.forceRePaint) == "function" then
         UIManager:forceRePaint()
     end
-    self.ui:handleEvent(Event:new("GotoPage", return_page))
+    if self.ui and self.ui.handleEvent then
+        self.ui:handleEvent(Event:new("GotoPage", target_page))
+    elseif self.ui and self.ui.document and self.ui.document.gotoPage then
+        self.ui.document:gotoPage(target_page)
+    end
+    if UIManager and type(UIManager.scheduleIn) == "function" then
+        UIManager:scheduleIn(0.5, function()
+            self.is_programmatic_navigation = nil
+        end)
+    else
+        self.is_programmatic_navigation = nil
+    end
 end
 
 return M

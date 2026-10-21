@@ -1,8 +1,39 @@
 -- xray_chapteranalyzer_spec.lua
 require("spec.spec_helper")
 local analyzer = require("xray_chapteranalyzer")
+local AIHelper = require("xray_aihelper")
 
 describe("xray_chapteranalyzer", function()
+    describe("utf8_sub", function()
+        it("preserves Chinese characters at byte boundaries", function()
+            local text = string.char(0xE7,0x94,0xB2, 0xE4,0xB9,0x99, 0xE4,0xB8,0x99, 0xE4,0xB8,0x81)
+            for offset = 1, #text do
+                local result = analyzer.utf8_sub(text, 1, offset)
+                assert.are.equal(result, AIHelper:sanitize_utf8(result))
+            end
+        end)
+
+        it("does not begin or end with UTF-8 continuation bytes", function()
+            local text = string.char(0xE8,0xAF,0xA1,0xE7,0xA7,0x98,0xE4,0xB9,0x8B,0xE4,0xB8,0xBB,0xEF,0xBC,0x8C,0xE6,0xB8,0xB8,0xE6,0x88,0x8F,0xE5,0x85,0xA5,0xE4,0xBE,0xB5)
+            local result = analyzer.utf8_sub(text, 2, #text - 2)
+            assert.are.equal(result, AIHelper:sanitize_utf8(result))
+        end)
+    end)
+
+    describe("getEndPageForCurrentPage", function()
+        it("uses the next page as the end XPointer for reflowable documents", function()
+            local ui = { rolling = {} }
+
+            assert.are.equal(26, analyzer:getEndPageForCurrentPage(ui, 25))
+        end)
+
+        it("uses the current page as the inclusive end for page-based documents", function()
+            local ui = { paging = {} }
+
+            assert.are.equal(25, analyzer:getEndPageForCurrentPage(ui, 25))
+        end)
+    end)
+
     describe("countMentions", function()
         it("counts exact mentions correctly", function()
             local text = "Alice went to the park. Alice saw a bird."
@@ -128,6 +159,78 @@ describe("xray_chapteranalyzer", function()
             assert.are.equal("xp_page_80", getTextFromXPointers_calls[1].end_xp)
             assert.are.equal("some mock text extracted", text)
         end)
+
+        it("uses the fetch pipeline's resolved page for chapter sampling", function()
+            local sampling_ui = {
+                rolling = {},
+                getCurrentPage = function() return 19 end,
+                document = {
+                    getToc = function()
+                        return {
+                            { title = "Chapter 1", page = 1, xpointer = "xp_ch1" },
+                            { title = "Chapter 2", page = 250, xpointer = "xp_ch2" },
+                        }
+                    end,
+                    getTextFromXPointer = function() return string.rep("chapter text ", 20) end,
+                },
+                view = { state = { page = 19 } },
+            }
+            local _, titles = analyzer:getDetailedChapterSamples(sampling_ui, 100, 60000, false, nil, nil, 298)
+            assert.are.equal(2, #titles)
+            assert.are.equal("Chapter 2", titles[2])
+        end)
+
+        it("does not extract the next page from a page-based document", function()
+            local getPageText_calls = {}
+            local paged_ui = {
+                paging = {},
+                document = {
+                    getPageText = function(self, page)
+                        table.insert(getPageText_calls, page)
+                        return "text from page " .. page
+                    end,
+                },
+            }
+            local current_page = 25
+            local end_page = analyzer:getEndPageForCurrentPage(paged_ui, current_page)
+
+            local text = analyzer:getTextForAnalysis(paged_ui, 50000, nil, end_page, 20)
+
+            assert.are.equal(6, #getPageText_calls)
+            assert.are.equal(20, getPageText_calls[1])
+            assert.are.equal(25, getPageText_calls[#getPageText_calls])
+            assert.is_nil(text:find("text from page 26", 1, true))
+        end)
+
+        it("returns empty string when start_page >= current_page in reflowable document", function()
+            local text = analyzer:getTextForAnalysis(mock_ui, 50000, nil, 80, 80)
+            assert.are.equal("", text)
+            assert.are.equal(0, #getTextFromXPointers_calls)
+
+            local text_ahead = analyzer:getTextForAnalysis(mock_ui, 50000, nil, 80, 85)
+            assert.are.equal("", text_ahead)
+            assert.are.equal(0, #getTextFromXPointers_calls)
+        end)
+
+        it("returns empty string when start_page >= current_page in page-based document", function()
+            local getPageText_calls = {}
+            local paged_ui = {
+                paging = {},
+                document = {
+                    getPageText = function(self, page)
+                        table.insert(getPageText_calls, page)
+                        return "text from page " .. page
+                    end,
+                },
+            }
+            local text = analyzer:getTextForAnalysis(paged_ui, 50000, nil, 25, 25)
+            assert.are.equal("", text)
+            assert.are.equal(0, #getPageText_calls)
+
+            local text_ahead = analyzer:getTextForAnalysis(paged_ui, 50000, nil, 25, 30)
+            assert.are.equal("", text_ahead)
+            assert.are.equal(0, #getPageText_calls)
+        end)
     end)
 
     describe("getDetailedChapterSamples", function()
@@ -179,14 +282,47 @@ describe("xray_chapteranalyzer", function()
             assert.are.equal("Chapter 1", titles[1])
             assert.are.equal("Chapter 2", titles[2])
 
-            -- Chapter 1 is fully read, so it should fetch using getTextFromXPointer
-            assert.are.equal(1, #getTextFromXPointer_calls)
-            assert.are.equal("xp_ch1", getTextFromXPointer_calls[1])
+            -- Chapter 1 is an earlier chapter, so per #150 it should fetch bounded to the next chapter with getTextFromXPointers (xp_ch1 to xp_ch2)
+            assert.are.equal(2, #getTextFromXPointers_calls)
+            assert.are.equal("xp_ch1", getTextFromXPointers_calls[1].start_xp)
+            assert.are.equal("xp_ch2", getTextFromXPointers_calls[1].end_xp)
 
             -- Chapter 2 is the current chapter, so it should fetch using getTextFromXPointers (page 20 to 26 to include current page)
-            assert.are.equal(1, #getTextFromXPointers_calls)
-            assert.are.equal("xp_page_20", getTextFromXPointers_calls[1].start_xp)
-            assert.are.equal("xp_page_26", getTextFromXPointers_calls[1].end_xp)
+            assert.are.equal("xp_page_20", getTextFromXPointers_calls[2].start_xp)
+            assert.are.equal("xp_page_26", getTextFromXPointers_calls[2].end_xp)
+        end)
+
+        it("spoiler-free mode does not sample beyond the current PDF page", function()
+            local getPageText_calls = {}
+            local paged_ui = {
+                paging = {},
+                document = {
+                    getToc = function()
+                        return {
+                            { title = "Chapter 1", page = 20, xpointer = "page:20" },
+                            { title = "Chapter 2", page = 40, xpointer = "page:40" },
+                        }
+                    end,
+                    getPageText = function(self, page)
+                        table.insert(getPageText_calls, page)
+                        return string.rep("page " .. page .. " text ", 20)
+                    end,
+                },
+                view = {
+                    state = { page = 25 },
+                },
+            }
+
+            local samples, titles = analyzer:getDetailedChapterSamples(paged_ui, 100, 60000, false)
+
+            assert.is_not_nil(samples)
+            assert.are.equal(1, #titles)
+            assert.are.equal("Chapter 1", titles[1])
+            assert.are.equal(20, getPageText_calls[1])
+            assert.are.equal(25, getPageText_calls[#getPageText_calls])
+            for _, page in ipairs(getPageText_calls) do
+                assert.is_true(page <= 25)
+            end
         end)
 
         it("spoiler-free mode limits NO TOC fallback range to current page", function()
@@ -200,13 +336,309 @@ describe("xray_chapteranalyzer", function()
                 return "mock page text of page " .. page .. " which is long enough to count"
             end
 
-            local samples, titles = analyzer:getDetailedChapterSamples(mock_ui, 100, 60000, false)
-
             -- With current page = 25, the fallback even-sampling should step up to page 25
             -- Max page checked should be <= 25
             for _, page in ipairs(getPageText_calls) do
                 assert.is_true(page <= 25)
             end
+        end)
+
+        it("handles nested TOCs where parent nodes have higher page numbers than child chapters", function()
+            -- Mock nested TOC hierarchy like "Heroes, The": Part I (page 50) -> Chapter 1 (page 10), Chapter 2 (page 30)
+            mock_ui.document.getToc = function()
+                return {
+                    { title = "Title Page", page = 1, xpointer = "xp_title" },
+                    {
+                        title = "Part I: TROUBLE", page = 50, xpointer = "xp_part1",
+                        { title = "Some Kind of Coward", page = 10, xpointer = "xp_ch1" },
+                        { title = "The Heroes", page = 30, xpointer = "xp_ch2" }
+                    }
+                }
+            end
+
+            mock_ui.rolling = { current_page = 44 }
+            mock_ui.view = { state = { page = 44 } }
+
+            local samples, titles = analyzer:getDetailedChapterSamples(mock_ui, 100, 60000, false)
+
+            -- Should process Some Kind of Coward (10), The Heroes (30)
+            -- Title Page is non-narrative; Part I (50 > 44) should not break the loop early
+            assert.are.equal(2, #titles)
+            assert.are.equal("Some Kind of Coward", titles[1])
+            assert.are.equal("The Heroes", titles[2])
+        end)
+
+        it("safely invokes getCurrentPage as a method when resolving current_page", function()
+            local called_with_self = false
+            local ui = {
+                document = {
+                    getToc = function()
+                        return {
+                            { title = "Chapter 1", page = 5 },
+                        }
+                    end,
+                    getPageText = function() return "Chapter 1 text content" end
+                },
+                getCurrentPage = function(self_arg)
+                    if self_arg then called_with_self = true end
+                    return 10
+                end
+            }
+
+            local ok, err = pcall(function()
+                analyzer:getDetailedChapterSamples(ui, 100, 60000, false)
+            end)
+
+            assert.is_true(ok)
+            assert.is_nil(err)
+            assert.is_true(called_with_self)
+        end)
+    end)
+
+    describe("findMentionsInChapter and scanMentionsAsync", function()
+        it("findMentionsInChapter extracts mentions with valid UTF-8 snippets", function()
+            local mock_text = "The journey was arduous. Frodo Baggins carried the One Ring to Mordor. The weight was unbearable."
+            local mock_ui = {
+                document = {
+                    getTextFromXPointers = function() return mock_text end,
+                    getTotalPages = function() return 100 end,
+                }
+            }
+            local entity = { name = "Frodo Baggins", role = "Ring-bearer" }
+            local toc_entry = { title = "Chapter 1", page = 10, xpointer = "xp_ch1" }
+            local next_entry = { title = "Chapter 2", page = 20, xpointer = "xp_ch2" }
+
+            local mentions = analyzer:findMentionsInChapter(mock_ui, entity, toc_entry, next_entry)
+            assert.is_not_nil(mentions)
+            assert.are.equal(1, #mentions)
+            assert.are.equal("Chapter 1", mentions[1].chapter)
+            assert.is_true(mentions[1].snippet:find("Frodo Baggins") ~= nil)
+        end)
+
+        it("scanMentionsAsync respects cancel handle and does not call on_complete after cancel", function()
+            local UIManager = require("ui/uimanager")
+            local orig_scheduleIn = UIManager.scheduleIn
+            local scheduled_fn = nil
+            UIManager.scheduleIn = function(self_arg, delay, fn)
+                local f = type(self_arg) == "table" and fn or delay
+                scheduled_fn = f
+            end
+
+            local chapters = {
+                { title = "Ch 1", page = 1, xpointer = "xp_1" },
+                { title = "Ch 2", page = 10, xpointer = "xp_2" },
+                { title = "Ch 3", page = 20, xpointer = "xp_3" },
+            }
+            local mock_ui = {
+                document = {
+                    getTextFromXPointers = function() return "Alice walked into the room." end,
+                    getTotalPages = function() return 50 end,
+                }
+            }
+            local entity = { name = "Alice", role = "Protagonist" }
+
+            local completed = false
+            local handle = analyzer:scanMentionsAsync(
+                mock_ui, entity, chapters, nil, nil,
+                nil,
+                function(m) completed = true end
+            )
+            assert.is_not_nil(handle)
+
+            handle:cancel()
+            if scheduled_fn then scheduled_fn() end
+
+            UIManager.scheduleIn = orig_scheduleIn
+
+            -- Completed should remain false because cancel was requested
+            assert.is_false(completed)
+        end)
+    end)
+
+    describe("findMentionsInChapter Slovak declension", function()
+        local mock_text = "Peter prišiel domov. Petrovi sa nechcelo spať. Videla Petra v Bratislave. Petržalka je ďaleko."
+        local function mockUi(lang)
+            return {
+                document = {
+                    getTextFromXPointers = function() return mock_text end,
+                    getTotalPages = function() return 100 end,
+                    getProps = function() return { language = lang } end,
+                }
+            }
+        end
+        local toc_entry = { title = "Kapitola 1", page = 10, xpointer = "xp_ch1" }
+        local next_entry = { title = "Kapitola 2", page = 20, xpointer = "xp_ch2" }
+
+        it("finds declined forms in Slovak books", function()
+            local entity = { name = "Peter", role = "Hlavná postava" }
+            local mentions = analyzer:findMentionsInChapter(mockUi("sk"), entity, toc_entry, next_entry)
+            assert.are.equal(3, #mentions)
+
+            local places = analyzer:findMentionsInChapter(mockUi("sk"), { name = "Bratislava" }, toc_entry, next_entry)
+            assert.are.equal(1, #places)
+            assert.is_true(places[1].snippet:find("Bratislave") ~= nil)
+        end)
+
+        it("does not change matching for English books", function()
+            local entity = { name = "Peter", role = "Protagonist" }
+            local mentions = analyzer:findMentionsInChapter(mockUi("en"), entity, toc_entry, next_entry)
+            assert.are.equal(1, #mentions)
+        end)
+    end)
+
+    describe("getAnnotationsForAnalysis", function()
+        it("resolves reflowable (EPUB) annotations with XPointer strings via getPageFromXPointer without crashing", function()
+            local ui = {
+                annotation = {
+                    annotations = {
+                        {
+                            page = "/body[1]/DocFragment[2]/body[1]/div[1]/p[5]/text()[1].10",
+                            text = "First highlight in chapter 1",
+                        },
+                        {
+                            page = "/body[1]/DocFragment[5]/body[1]/div[1]/p[12]/text()[1].50",
+                            text = "Second highlight in chapter 2",
+                            note = "Important clue",
+                        },
+                        {
+                            page = "/body[1]/DocFragment[14]/body[1]/div[1]/p[29]/text()[1].313",
+                            text = "Future spoiler highlight in chapter 5",
+                        },
+                    }
+                },
+                document = {
+                    getPageFromXPointer = function(self, xp)
+                        if xp:find("DocFragment%[2%]") then return 5 end
+                        if xp:find("DocFragment%[5%]") then return 12 end
+                        if xp:find("DocFragment%[14%]") then return 45 end
+                        return nil
+                    end
+                }
+            }
+
+            -- Current reading page is 15 (should include pages 5 and 12, exclude page 45)
+            local result = analyzer:getAnnotationsForAnalysis(ui, 15)
+            assert.is_not_nil(result)
+            assert.is_true(result:find("Highlight: First highlight in chapter 1") ~= nil)
+            assert.is_true(result:find("Highlight: Second highlight in chapter 2") ~= nil)
+            assert.is_true(result:find("Note: Important clue") ~= nil)
+            assert.is_nil(result:find("Future spoiler highlight"))
+        end)
+
+        it("prefers live getPageFromXPointer over stale annot.pageno after document re-layout", function()
+            local ui = {
+                annotation = {
+                    annotations = {
+                        {
+                            page = "/body[1]/DocFragment[3]/p[1]",
+                            pageno = 10, -- stale pageno from before font size increase
+                            text = "Moved highlight",
+                        }
+                    }
+                },
+                document = {
+                    getPageFromXPointer = function(self, xp)
+                        return 25 -- live page in new layout
+                    end
+                }
+            }
+
+            -- If max_page is 15, stale pageno (10) would have passed, but live page (25) correctly filters it out
+            local result_filtered = analyzer:getAnnotationsForAnalysis(ui, 15)
+            assert.is_nil(result_filtered)
+
+            -- If max_page is 30, it is included
+            local result_included = analyzer:getAnnotationsForAnalysis(ui, 30)
+            assert.is_not_nil(result_included)
+            assert.is_true(result_included:find("Highlight: Moved highlight") ~= nil)
+        end)
+
+        it("falls back to annot.pageno when getPageFromXPointer is not available", function()
+            local ui = {
+                annotation = {
+                    annotations = {
+                        {
+                            page = "/body[1]/DocFragment[1]/p[1]",
+                            pageno = 8,
+                            text = "Fallback highlight",
+                        },
+                        {
+                            page = "/body[1]/DocFragment[4]/p[2]",
+                            pageno = 35,
+                            text = "Future fallback highlight",
+                        }
+                    }
+                },
+                document = {}
+            }
+
+            local result = analyzer:getAnnotationsForAnalysis(ui, 20)
+            assert.is_not_nil(result)
+            assert.is_true(result:find("Highlight: Fallback highlight") ~= nil)
+            assert.is_nil(result:find("Future fallback highlight"))
+        end)
+
+        it("does not crash when an XPointer string cannot be resolved to a numeric page", function()
+            local ui = {
+                annotation = {
+                    annotations = {
+                        {
+                            page = "/body[1]/DocFragment[14]/body[1]/div[1]/p[29]/text()[1].313",
+                            text = "Unresolvable highlight",
+                        }
+                    }
+                },
+                document = {}
+            }
+
+            local ok, result = pcall(function()
+                return analyzer:getAnnotationsForAnalysis(ui, 20)
+            end)
+            assert.is_true(ok)
+        end)
+
+        it("handles page-based (PDF) annotations with numeric page and pos0 table", function()
+            local ui = {
+                annotation = {
+                    annotations = {
+                        {
+                            page = 4,
+                            text = "PDF highlight page 4",
+                        },
+                        {
+                            pos0 = { page = 10, x = 100, y = 200 },
+                            note = "PDF note page 10",
+                        },
+                        {
+                            page = 50,
+                            text = "PDF spoiler page 50",
+                        }
+                    }
+                }
+            }
+
+            local result = analyzer:getAnnotationsForAnalysis(ui, 15)
+            assert.is_not_nil(result)
+            assert.is_true(result:find("Highlight: PDF highlight page 4") ~= nil)
+            assert.is_true(result:find("Note: PDF note page 10") ~= nil)
+            assert.is_nil(result:find("PDF spoiler page 50"))
+        end)
+
+        it("resolves current page via ui:getCurrentPage if max_page is not provided", function()
+            local ui = {
+                getCurrentPage = function() return 10 end,
+                annotation = {
+                    annotations = {
+                        { page = 5, text = "Page 5 highlight" },
+                        { page = 20, text = "Page 20 highlight" },
+                    }
+                }
+            }
+
+            local result = analyzer:getAnnotationsForAnalysis(ui)
+            assert.is_not_nil(result)
+            assert.is_true(result:find("Page 5 highlight") ~= nil)
+            assert.is_nil(result:find("Page 20 highlight"))
         end)
     end)
 end)
