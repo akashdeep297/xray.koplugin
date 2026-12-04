@@ -1,13 +1,17 @@
 -- xray_fetch_spec.lua
 require("spec.spec_helper")
 local fetch = require("xray_fetch")
+local data = require("xray_data")
 
 describe("xray_fetch", function()
     local plugin
 
     before_each(function()
         plugin = createMockPlugin()
-        -- Mix in fetch methods
+        -- Mix in data and fetch methods
+        for k, v in pairs(data) do
+            plugin[k] = v
+        end
         for k, v in pairs(fetch) do
             plugin[k] = v
         end
@@ -355,6 +359,72 @@ describe("xray_fetch", function()
     end)
 
     describe("finalizeXRayData", function()
+        it("preserves nameless cached terms while merging named terms", function()
+            local nameless = { definition = "Cached term without a name" }
+            plugin.terms = {
+                nameless,
+                { name = "Alchemy", definition = "Old definition" },
+            }
+            local new_data = {
+                terms = { { name = "alchemy", definition = "Updated definition" } },
+            }
+
+            plugin:finalizeXRayData(new_data, "Test Title", "Test Author", "", true, true, 10)
+
+            assert.are.equal(2, #plugin.book_data.terms)
+            assert.are.equal(nameless, plugin.book_data.terms[1])
+            assert.are.equal("Updated definition", plugin.book_data.terms[2].definition)
+        end)
+
+        it("preserves nameless incoming terms without crashing", function()
+            local nameless = { definition = "Incoming term without a name" }
+            plugin.terms = { { name = "Alchemy", definition = "Old definition" } }
+            local new_data = { terms = { nameless } }
+
+            plugin:finalizeXRayData(new_data, "Test Title", "Test Author", "", true, true, 10)
+
+            assert.are.equal(2, #plugin.book_data.terms)
+            assert.are.equal("Old definition", plugin.book_data.terms[1].definition)
+            assert.are.equal(nameless, plugin.book_data.terms[2])
+        end)
+
+        it("keeps nameless cached and incoming terms separate", function()
+            local cached = { definition = "Cached term without a name" }
+            local incoming = { definition = "Incoming term without a name" }
+            plugin.terms = { cached }
+            local new_data = { terms = { incoming } }
+
+            plugin:finalizeXRayData(new_data, "Test Title", "Test Author", "", true, true, 10)
+
+            assert.are.equal(2, #plugin.book_data.terms)
+            assert.are.equal(cached, plugin.book_data.terms[1])
+            assert.are.equal(incoming, plugin.book_data.terms[2])
+        end)
+
+        it("preserves nameless characters, locations, and historical figures during update merge", function()
+            local nameless_char = { description = "Nameless cached char", aliases = { "" } }
+            local nameless_loc = { description = "Nameless cached loc" }
+            local nameless_fig = { biography = "Nameless cached fig" }
+            plugin.characters = { nameless_char, { name = "Alice", description = "Old", aliases = { "Ally" } } }
+            plugin.locations = { nameless_loc, { name = "City", description = "Old loc" } }
+            plugin.historical_figures = { nameless_fig, { name = "Caesar", biography = "Old bio" } }
+
+            local new_data = {
+                characters = { { description = "Nameless incoming char" }, { name = "alice", description = "Updated" } },
+                locations = { { description = "Nameless incoming loc" }, { name = "city", description = "Updated loc" } },
+                historical_figures = { { biography = "Nameless incoming fig" }, { name = "caesar", biography = "Updated bio" } },
+            }
+
+            plugin:finalizeXRayData(new_data, "Test Title", "Test Author", "", true, true, 10)
+
+            assert.are.equal(3, #plugin.characters)
+            assert.are.equal("Updated", plugin.characters[2].description)
+            assert.are.equal(3, #plugin.locations)
+            assert.are.equal("Updated loc", plugin.locations[2].description)
+            assert.are.equal(3, #plugin.historical_figures)
+            assert.are.equal("Updated bio", plugin.historical_figures[2].biography)
+        end)
+
         it("merges new characters correctly in update mode", function()
             plugin.characters = {
                 { name = "Alice", description = "Old description" }
@@ -970,6 +1040,272 @@ describe("xray_fetch", function()
             assert.are.equal(1, checkpoints)
         end)
 
+        it("handles string timeline_event in mergeSequentialChapterDelta (batch scan format)", function()
+            plugin.timeline = {}
+            local delta_data = {
+                timeline_event = "Alice tumbles down the rabbit hole and discovers a locked door."
+            }
+            local chapter = { title = "Down the Rabbit-Hole", page = 5 }
+            plugin:mergeSequentialChapterDelta(delta_data, chapter, 1, true)
+
+            assert.are.equal(1, #plugin.timeline)
+            local ev = plugin.timeline[1]
+            assert.are.equal("Down the Rabbit-Hole", ev.chapter)
+            assert.are.equal("Alice tumbles down the rabbit hole and discovers a locked door.", ev.event)
+            assert.are.equal(1, ev.chapter_index)
+            assert.are.equal(5, ev.page)
+        end)
+
+        it("handles table timeline_event with event or fallback keys in mergeSequentialChapterDelta", function()
+            plugin.timeline = {}
+            -- Table with explicit chapter and event
+            local delta1 = {
+                timeline_event = {
+                    chapter = "Chapter 2: The Pool of Tears",
+                    event = "Alice cries a pool of giant tears."
+                }
+            }
+            plugin:mergeSequentialChapterDelta(delta1, { title = "Chapter 2", page = 12 }, 2, true)
+
+            -- Table with fallback summary key
+            local delta2 = {
+                timeline_event = {
+                    summary = "Alice runs the Caucus-Race with birds and beasts."
+                }
+            }
+            plugin:mergeSequentialChapterDelta(delta2, { title = "Chapter 3", page = 20 }, 3, true)
+
+            assert.are.equal(2, #plugin.timeline)
+            assert.are.equal("Chapter 2: The Pool of Tears", plugin.timeline[1].chapter)
+            assert.are.equal("Alice cries a pool of giant tears.", plugin.timeline[1].event)
+            assert.are.equal(12, plugin.timeline[1].page)
+
+            assert.are.equal("Chapter 3", plugin.timeline[2].chapter)
+            assert.are.equal("Alice runs the Caucus-Race with birds and beasts.", plugin.timeline[2].event)
+            assert.are.equal(20, plugin.timeline[2].page)
+        end)
+
+        it("updates existing timeline event on re-scan without creating duplicate entries", function()
+            plugin.timeline = {}
+            local delta1 = { timeline_event = "Initial plot event." }
+            plugin:mergeSequentialChapterDelta(delta1, { title = "Chapter 1", page = 1 }, 1, true)
+            assert.are.equal(1, #plugin.timeline)
+
+            local delta2 = { timeline_event = "Updated plot event with more detail." }
+            plugin:mergeSequentialChapterDelta(delta2, { title = "Chapter 1", page = 1 }, 1, true)
+            assert.are.equal(1, #plugin.timeline)
+            assert.are.equal("Updated plot event with more detail.", plugin.timeline[1].event)
+        end)
+
+        it("persists chapters_fetched and sorts timeline in checkpointHorizonScan", function()
+            plugin.book_data = {}
+            plugin.chapters_fetched = { ["Chapter 1_5"] = true }
+            plugin.timeline = {
+                { chapter = "Chapter 2", page = 20, event = "Second" },
+                { chapter = "Chapter 1", page = 5, event = "First" }
+            }
+            plugin:checkpointHorizonScan()
+
+            assert.is_not_nil(plugin.book_data.chapters_fetched)
+            assert.is_true(plugin.book_data.chapters_fetched["Chapter 1_5"])
+            assert.are.equal(5, plugin.timeline[1].page)
+            assert.are.equal(20, plugin.timeline[2].page)
+        end)
+
+        it("skips chapters already present in chapters_fetched or timeline in queueSequentialChapterScan", function()
+            plugin.timeline = {
+                { chapter = "Chapter 1", page = 5, chapter_index = 1, event = "Already done" }
+            }
+            plugin.chapters_fetched = {}
+            local raw_toc = {
+                { title = "Chapter 1", page = 5 },
+                { title = "Chapter 2", page = 15 }
+            }
+            plugin.ui.document.getToc = function() return raw_toc end
+
+            local scanned = false
+            plugin.ai_helper = {
+                hasApiKey = function() return true end,
+                settings = {},
+                buildBatchChapterDeltaPrompt = function()
+                    scanned = true
+                    return "mock_prompt"
+                end,
+                buildComprehensiveRequest = function()
+                    return { url = "mock" }
+                end
+            }
+
+            local done_called = false
+            plugin:queueSequentialChapterScan({ { title = "Chapter 1", page = 5, toc_index = 1 } }, true, nil, function(success)
+                done_called = true
+            end)
+
+            assert.is_true(done_called)
+            assert.is_false(scanned)
+            assert.is_true(plugin.chapters_fetched["Chapter 1_5"])
+        end)
+
+        it("skips post-fetch duplicate check in queueSequentialChapterScan if zero batches were processed", function()
+            plugin.timeline = {
+                { chapter = "Chapter 1", page = 5, chapter_index = 1, event = "Done" }
+            }
+            plugin.chapters_fetched = { ["Chapter 1_5"] = true }
+            local dupe_check_called = false
+            plugin.runPostFetchDuplicateCheck = function()
+                dupe_check_called = true
+            end
+
+            local done_called = false
+            local ret_batches = nil
+            plugin:queueSequentialChapterScan({ { title = "Chapter 1", page = 5, toc_index = 1 } }, true, nil, function(success, err, batches)
+                done_called = true
+                ret_batches = batches
+            end)
+
+            assert.is_true(done_called)
+            assert.are.equal(0, ret_batches)
+            assert.is_false(dupe_check_called)
+        end)
+
+        it("force_rescan re-analyzes chapters even if present in chapters_fetched or timeline", function()
+            plugin.timeline = {
+                { chapter = "Chapter 1", page = 5, chapter_index = 1, event = "Old event" }
+            }
+            plugin.chapters_fetched = { ["Chapter 1_5"] = true }
+            local raw_toc = {
+                { title = "Chapter 1", page = 5 },
+                { title = "Chapter 2", page = 15 }
+            }
+            plugin.ui.document.getToc = function() return raw_toc end
+
+            local ChapterAnalyzer = require("xray_chapteranalyzer")
+            local orig_getText = ChapterAnalyzer.getSingleChapterText
+            ChapterAnalyzer.getSingleChapterText = function()
+                return string.rep("Sample chapter content for analysis test. ", 10)
+            end
+
+            local scanned = false
+            plugin.ai_helper = {
+                hasApiKey = function() return true end,
+                settings = {},
+                buildChapterDeltaPrompt = function()
+                    scanned = true
+                    return "mock_prompt"
+                end,
+                buildBatchChapterDeltaPrompt = function()
+                    scanned = true
+                    return "mock_prompt"
+                end,
+                buildComprehensiveRequest = function()
+                    return { url = "mock" }
+                end,
+                makeRequestAsync = function()
+                    -- Return nil with custom mock error to stop loop without hang
+                    return nil, "error_test", "Test stop"
+                end,
+            }
+
+            local done_called = false
+            local reported_err = nil
+            local ok, err_run = pcall(function()
+                plugin:queueSequentialChapterScan({ { title = "Chapter 1", page = 5, toc_index = 1 } }, true, nil, function(success, err)
+                    done_called = true
+                    reported_err = err
+                end, true) -- force_rescan = true
+            end)
+
+            ChapterAnalyzer.getSingleChapterText = orig_getText
+
+            if not ok then error(err_run) end
+            assert.is_true(done_called)
+            assert.is_true(scanned) -- Chapter was NOT skipped!
+            assert.are.equal("Test stop", reported_err)
+        end)
+
+        it("pre-empts background book-type detection when manual pregeneration starts", function()
+            plugin._book_type_detecting = true
+            local cancel_called = false
+            plugin.ai_helper = {
+                hasApiKey = function() return true end,
+                settings = {},
+                cancelAsyncChild = function()
+                    cancel_called = true
+                    return true
+                end,
+                buildChapterDeltaPrompt = function() return "prompt" end,
+                buildBatchChapterDeltaPrompt = function() return "prompt" end,
+                buildComprehensiveRequest = function() return { url = "mock" } end,
+                makeRequestAsync = function() return nil, "error_test", "Stop" end,
+            }
+
+            plugin:queueSequentialChapterScan({ { title = "Chapter 1", page = 5, toc_index = 1 } }, true)
+
+            assert.is_true(cancel_called)
+            assert.is_nil(plugin._book_type_detecting)
+        end)
+
+        it("retries when makeRequestAsync returns error_busy instead of immediately failing", function()
+            local UIManager = require("ui/uimanager")
+            local ChapterAnalyzer = require("xray_chapteranalyzer")
+            local orig_getText = ChapterAnalyzer.getSingleChapterText
+            ChapterAnalyzer.getSingleChapterText = function()
+                return string.rep("Sample chapter content for analysis test. ", 10)
+            end
+
+            local attempts = 0
+            local scheduled_delay = nil
+            local scheduled_cb = nil
+            local orig_schedule = UIManager.scheduleIn
+            UIManager.scheduleIn = function(self_ui, delay, cb)
+                scheduled_delay = delay
+                scheduled_cb = cb
+            end
+
+            plugin.timeline = nil
+            plugin.chapters_fetched = {}
+            plugin.ui.document.getToc = function() return { { title = "Chapter 1", page = 5 } } end
+
+            plugin.ai_helper = {
+                hasApiKey = function() return true end,
+                settings = {},
+                buildChapterDeltaPrompt = function() return "prompt" end,
+                buildBatchChapterDeltaPrompt = function() return "prompt" end,
+                buildComprehensiveRequest = function() return { url = "mock" } end,
+                makeRequestAsync = function()
+                    attempts = attempts + 1
+                    if attempts == 1 then
+                        return nil, "error_busy", "Another AI request is already in progress"
+                    else
+                        return 12345 -- successfully dispatched on attempt 2
+                    end
+                end,
+                checkAsyncResult = function()
+                    return nil -- still running
+                end,
+            }
+
+            local ok, err_run = pcall(function()
+                plugin:queueSequentialChapterScan({ { title = "Chapter 1", page = 5, toc_index = 1 } }, true)
+
+                assert.are.equal(1, attempts)
+                assert.are.equal(2, scheduled_delay)
+                assert.is_not_nil(scheduled_cb)
+
+                -- Invoke scheduled retry
+                scheduled_cb()
+                assert.are.equal(2, attempts)
+                assert.is_true(plugin.is_sequential_scan_active)
+            end)
+
+            -- Restore schedule & analyzer
+            UIManager.scheduleIn = orig_schedule
+            ChapterAnalyzer.getSingleChapterText = orig_getText
+            plugin:cancelSequentialChapterScan()
+
+            if not ok then error(err_run) end
+        end)
+
         it("subdivides oversized Part-only TOC chapters into virtual segments", function()
             local ChapterAnalyzer = require("xray_chapteranalyzer")
             local raw_toc = {
@@ -1004,6 +1340,529 @@ describe("xray_fetch", function()
             assert.are.equal(3, #expanded)
             assert.are.equal("Chapter 1", expanded[1].title)
             assert.is_nil(expanded[1].is_virtual_segment)
+        end)
+
+        it("does not split chapters between 25 and 60 pages with default threshold", function()
+            local ChapterAnalyzer = require("xray_chapteranalyzer")
+            local raw_toc = {
+                { title = "Chapter 23", page = 585 },
+                { title = "Chapter 24", page = 610 }, -- 25 pages
+                { title = "Chapter 25", page = 636 }, -- 26 pages
+                { title = "Chapter 26", page = 668 }, -- 50 pages
+            }
+            local expanded = ChapterAnalyzer:expandOversizedTocChapters(raw_toc, 718)
+            assert.are.equal(4, #expanded)
+            assert.is_nil(expanded[1].is_virtual_segment)
+            assert.is_nil(expanded[2].is_virtual_segment)
+            assert.is_nil(expanded[3].is_virtual_segment)
+            assert.is_nil(expanded[4].is_virtual_segment)
+            assert.are.equal(1, expanded[1].parent_toc_index)
+            assert.are.equal(2, expanded[2].parent_toc_index)
+            assert.are.equal(3, expanded[3].parent_toc_index)
+            assert.are.equal(4, expanded[4].parent_toc_index)
+        end)
+
+        it("preserves parent_toc_index and part_index on virtual segments", function()
+            local ChapterAnalyzer = require("xray_chapteranalyzer")
+            local raw_toc = {
+                { title = "Part One", page = 1 },
+                { title = "Part Two", page = 121 },
+            }
+            local expanded = ChapterAnalyzer:expandOversizedTocChapters(raw_toc, 200, 50)
+            assert.is_true(#expanded > 2)
+            assert.are.equal(1, expanded[1].parent_toc_index)
+            assert.are.equal(1, expanded[1].part_index)
+            assert.are.equal("Part One", expanded[1].parent_title)
+            assert.is_true(expanded[1].is_virtual_segment)
+            assert.are.equal(1, expanded[2].parent_toc_index)
+            assert.are.equal(2, expanded[2].part_index)
+        end)
+    end)
+
+    describe("issue #156 optimizations", function()
+        it("updateEntityDescPreservingPrior preserves [From Book X] prefixes and returns new description", function()
+            local existing = {
+                name = "Shallan",
+                description = "Shallan is a scholar.\n\n[From Book 1] Apprentice to Jasnah.\n\n[From Book 2] Discovers the Knights Radiant."
+            }
+            local clean = plugin:updateEntityDescPreservingPrior(existing, "Now a full Knight Radiant.", "description")
+            assert.are.equal("Now a full Knight Radiant.", clean)
+            assert.is_not_nil(existing.description:find("Now a full Knight Radiant.", 1, true))
+            assert.is_not_nil(existing.description:find("%[From Book 1%] Apprentice to Jasnah."))
+            assert.is_not_nil(existing.description:find("%[From Book 2%] Discovers the Knights Radiant."))
+        end)
+
+        it("markSeriesSyncDirty and flushSeriesSync defer series writing until flushed", function()
+            local sync_called = false
+            local synced_slug, synced_index
+            local synced_book_data, synced_doc_file, synced_has_explicit
+            plugin.series_manager = {
+                syncBookToSeriesCache = function(_, slug, index, book_data, doc_file, has_explicit)
+                    sync_called = true
+                    synced_slug = slug
+                    synced_index = index
+                    synced_book_data = book_data
+                    synced_doc_file = doc_file
+                    synced_has_explicit = has_explicit
+                    return true
+                end
+            }
+            plugin.book_data = { title = "Oathbringer", characters = {} }
+
+            plugin:markSeriesSyncDirty("the_stormlight_archive", 3, "Oathbringer", "Brandon Sanderson", "/books/Oathbringer.epub", true)
+            assert.is_false(sync_called)
+            assert.is_not_nil(plugin._pending_series_sync)
+
+            plugin:flushSeriesSync()
+            assert.is_true(sync_called)
+            assert.are.equal("the_stormlight_archive", synced_slug)
+            assert.are.equal(3, synced_index)
+            assert.are.equal("/books/Oathbringer.epub", synced_doc_file)
+            assert.is_true(synced_has_explicit)
+            assert.is_table(synced_book_data)
+            assert.are.equal("Oathbringer", synced_book_data.title)
+            assert.are.equal("Brandon Sanderson", synced_book_data.author)
+            assert.is_nil(plugin._pending_series_sync)
+        end)
+
+        it("flushSeriesSync with real SeriesManager correctly tracks multiple books by same author without deleting or corrupting slots", function()
+            local SeriesManager = require("xray_seriesmanager")
+            local real_mgr = SeriesManager:new()
+            
+            local store = {}
+            real_mgr.loadSeriesCache = function(_, slug)
+                return store[slug]
+            end
+            real_mgr.saveSeriesCache = function(_, slug, cache_data)
+                store[slug] = cache_data
+                return true
+            end
+
+            plugin.series_manager = real_mgr
+
+            -- Step 1: Book 1 of Red Rising
+            plugin.book_data = {
+                title = "Red Rising",
+                author = "Pierce Brown",
+                characters = { { name = "Darrow", description = "Helldiver" } }
+            }
+            plugin:markSeriesSyncDirty("red_rising", 1, "Red Rising", "Pierce Brown", "/books/red_rising.epub", true)
+            plugin:flushSeriesSync()
+
+            local series_cache = store["red_rising"]
+            assert.is_not_nil(series_cache)
+            assert.is_not_nil(series_cache.books[1])
+            assert.are.equal("Red Rising", series_cache.books[1].title)
+            assert.are.equal("Pierce Brown", series_cache.books[1].author)
+            assert.are.equal("/books/red_rising.epub", series_cache.book_paths[1])
+            assert.are.equal(1, #series_cache.books[1].characters)
+            assert.are.equal("Darrow", series_cache.books[1].characters[1].name)
+
+            -- Step 2: Book 2 of Red Rising (same author!)
+            plugin.book_data = {
+                title = "Golden Son",
+                author = "Pierce Brown",
+                characters = { { name = "Mustang", description = "Gold Sovereign" } }
+            }
+            plugin:markSeriesSyncDirty("red_rising", 2, "Golden Son", "Pierce Brown", "/books/golden_son.epub", true)
+            plugin:flushSeriesSync()
+
+            series_cache = store["red_rising"]
+            assert.is_not_nil(series_cache.books[1], "Book 1 must not be deleted when Book 2 by the same author is synced!")
+            assert.are.equal("Red Rising", series_cache.books[1].title)
+            assert.are.equal("Pierce Brown", series_cache.books[1].author)
+            assert.are.equal("/books/red_rising.epub", series_cache.book_paths[1])
+
+            assert.is_not_nil(series_cache.books[2])
+            assert.are.equal("Golden Son", series_cache.books[2].title)
+            assert.are.equal("Pierce Brown", series_cache.books[2].author)
+            assert.are.equal("/books/golden_son.epub", series_cache.book_paths[2])
+            assert.are.equal(1, #series_cache.books[2].characters)
+            assert.are.equal("Mustang", series_cache.books[2].characters[1].name)
+
+            -- Step 3: Guard for non-explicit (guessed) index (#134 case)
+            plugin.book_data = {
+                title = "Iron Gold",
+                author = "Pierce Brown",
+                characters = { { name = "Lysander" } }
+            }
+            plugin:markSeriesSyncDirty("red_rising", 1, "Iron Gold", "Pierce Brown", "/books/iron_gold.epub", false)
+            plugin:flushSeriesSync()
+
+            assert.are.equal("Red Rising", store["red_rising"].books[1].title)
+            assert.are.equal("/books/red_rising.epub", store["red_rising"].book_paths[1])
+        end)
+
+        it("finalizeXRayData propagates merged series context and series_context_loaded to saved cache on initial fetch", function()
+            local SeriesManager = require("xray_seriesmanager")
+            local series_mgr = SeriesManager:new()
+            plugin.series_manager = series_mgr
+            series_mgr.getSeriesInfo = function()
+                return { slug = "stormlight", index = 2, has_explicit_index = true, name = "The Stormlight Archive" }
+            end
+            series_mgr.loadSeriesCache = function()
+                return {
+                    slug = "stormlight",
+                    books = {
+                        [1] = {
+                            title = "The Way of Kings",
+                            characters = {
+                                { name = "Dalinar", description = "Highprince of War." }
+                            }
+                        }
+                    }
+                }
+            end
+
+            local saved_payload = nil
+            plugin.cache_manager = {
+                asyncSaveCache = function(_, doc_file, data_to_save)
+                    saved_payload = data_to_save
+                    return true
+                end,
+                loadCache = function() return {} end
+            }
+            plugin.ui = {
+                document = {
+                    file = "/books/words_of_radiance.epub",
+                    getProps = function() return { title = "Words of Radiance", authors = "Brandon Sanderson" } end,
+                    getToc = function() return {} end,
+                    getPageCount = function() return 100 end,
+                }
+            }
+
+            local initial_data = {
+                characters = {
+                    { name = "Kaladin", description = "Windrunner." }
+                }
+            }
+
+            plugin:finalizeXRayData(initial_data, "Words of Radiance", "Brandon Sanderson", "Kaladin Windrunner", false, true, 1)
+
+            assert.is_not_nil(saved_payload)
+            assert.is_true(saved_payload.series_context_loaded)
+            assert.is_true(plugin.series_context_loaded)
+            -- Both Kaladin and merged Dalinar should be present in saved_payload.characters
+            local found_dalinar = false
+            for _, c in ipairs(saved_payload.characters or {}) do
+                if c.name == "Dalinar" then found_dalinar = true end
+            end
+            assert.is_true(found_dalinar)
+        end)
+
+        it("autoLoadCache detects and heals damaged series cache entries", function()
+            local Main = require("main")
+            local dirty_marked = false
+            local dirty_slug, dirty_idx, dirty_title, dirty_author, dirty_path
+            local mock_p = createMockPlugin()
+            for k, v in pairs(data) do mock_p[k] = v end
+            for k, v in pairs(fetch) do mock_p[k] = v end
+            mock_p.autoLoadCache = Main.autoLoadCache
+            mock_p.isAnthologyMode = function() return false end
+            mock_p.ui = {
+                document = {
+                    file = "/books/iron_gold.epub",
+                    getProps = function() return { title = "Iron Gold", authors = "Pierce Brown" } end,
+                    getToc = function() return {} end,
+                    getPageCount = function() return 100 end,
+                }
+            }
+            mock_p.markSeriesSyncDirty = function(_, slug, index, title, author, book_path, is_explicit)
+                dirty_marked = true
+                dirty_slug = slug
+                dirty_idx = index
+                dirty_title = title
+                dirty_author = author
+                dirty_path = book_path
+            end
+            mock_p.cache_manager = {
+                loadCache = function()
+                    return {
+                        title = "Iron Gold",
+                        author = "Pierce Brown",
+                        series = "Red Rising",
+                        series_slug = "red_rising",
+                        series_index = 4,
+                        cached_at = 1000,
+                        characters = { { name = "Darrow", description = "Reaper" } },
+                    }
+                end
+            }
+            mock_p.series_manager = {
+                getSeriesInfo = function()
+                    return { slug = "red_rising", index = 4, has_explicit_index = true, name = "Red Rising" }
+                end,
+                getSeriesCachePath = function()
+                    return "/tmp/series_red_rising.lua"
+                end,
+                loadSeriesCache = function()
+                    -- Damaged series cache from 26.11.5: title is nil, path is author name
+                    return {
+                        series_slug = "red_rising",
+                        books = {
+                            [4] = { title = nil, characters = {} }
+                        },
+                        book_paths = {
+                            [4] = "Pierce Brown"
+                        }
+                    }
+                end,
+                hasBookEntities = function(entry)
+                    return entry and entry.characters and #entry.characters > 0
+                end
+            }
+
+            mock_p:autoLoadCache()
+
+            assert.is_true(dirty_marked)
+            assert.are.equal("red_rising", dirty_slug)
+            assert.are.equal(4, dirty_idx)
+            assert.are.equal("Iron Gold", dirty_title)
+            assert.are.equal("Pierce Brown", dirty_author)
+            assert.are.equal("/books/iron_gold.epub", dirty_path)
+        end)
+
+        it("mergeSeriesContext respects skip_save and does not save cache or call getTextForAnalysis", function()
+            local saved_called = false
+            plugin.cache_manager = {
+                asyncSaveCache = function() saved_called = true end,
+                loadCache = function() return {} end
+            }
+            local text_analysis_called = false
+            plugin.chapter_analyzer = {
+                getTextForAnalysis = function() text_analysis_called = true; return "" end
+            }
+            plugin.characters = { { name = "Kaladin" } }
+            local cache_data = {
+                books = {
+                    [1] = { title = "Way of Kings", characters = { { name = "Szeth", description = "Assassin" } } }
+                }
+            }
+            local series_info = { slug = "stormlight", index = 2 }
+
+            plugin:mergeSeriesContext(cache_data, series_info, "Kaladin flew with Syl", true)
+
+            assert.is_false(saved_called)
+            assert.is_false(text_analysis_called)
+            assert.is_true(plugin.series_context_loaded)
+            assert.are.equal(2, #plugin.characters)
+        end)
+
+        it("finalizeXRayData does not reload series cache or merge series context when updating and already loaded", function()
+            local load_series_called = false
+            plugin.series_manager = {
+                getSeriesInfo = function() return { slug = "stormlight", index = 2 } end,
+                loadSeriesCache = function() load_series_called = true; return {} end
+            }
+            local merge_called = false
+            plugin.mergeSeriesContext = function() merge_called = true end
+
+            local save_count = 0
+            plugin.cache_manager = {
+                asyncSaveCache = function() save_count = save_count + 1 end,
+                loadCache = function() return {} end
+            }
+
+            plugin.series_context_loaded = true
+            plugin.characters = {
+                {
+                    name = "Kaladin",
+                    description = "Highprince bodyguard.\n\n[From Book 1] Bridge Four leader."
+                }
+            }
+            local new_data = {
+                characters = {
+                    {
+                        name = "Kaladin",
+                        description = "Knight Radiant Windrunner."
+                    }
+                }
+            }
+
+            plugin:finalizeXRayData(new_data, "Words of Radiance", "Brandon Sanderson", "Kaladin Windrunner", true, true, 50)
+
+            assert.is_false(load_series_called)
+            assert.is_false(merge_called)
+            assert.are.equal(1, save_count)
+            assert.is_not_nil(plugin.characters[1].description:find("Knight Radiant Windrunner."))
+            assert.is_not_nil(plugin.characters[1].description:find("%[From Book 1%] Bridge Four leader."))
+        end)
+    end)
+
+    describe("checkWeeklyUpdate", function()
+        local orig_time, orig_schedule
+        local now, scheduled
+
+        before_each(function()
+            now = 1000000
+            scheduled = {}
+            orig_time = os.time
+            orig_schedule = require("ui/uimanager").scheduleIn
+            os.time = function() return now end
+            require("ui/uimanager").scheduleIn = function(_, delay, cb)
+                table.insert(scheduled, { time = now + delay, cb = cb })
+            end
+        end)
+
+        after_each(function()
+            os.time = orig_time
+            require("ui/uimanager").scheduleIn = orig_schedule
+        end)
+
+        it("never invokes isOnline and stamps 7-day interval on success", function()
+            local online_called = false
+            package.loaded["ui/network/manager"] = {
+                isConnected = function() return true end,
+                hasDefaultRoute = function() return true end,
+                isOnline = function()
+                    online_called = true
+                    error("isOnline should not be called!")
+                end,
+            }
+
+            local saved_settings = nil
+            plugin.ai_helper = {
+                settings = { last_update_check = 0, beta_channel_enabled = false },
+                saveSettings = function(_, s) saved_settings = s end,
+            }
+
+            local updater = require("xray_updater")
+            local orig_check = updater.checkSilentForUpdates
+            updater.checkSilentForUpdates = function(loc, use_beta, opts)
+                if opts and opts.on_done then
+                    opts.on_done("shown", { version = "2.0.0" })
+                end
+            end
+
+            plugin:checkWeeklyUpdate()
+            assert.is_false(online_called)
+            assert.is_not_nil(saved_settings)
+            assert.are.equal(now, saved_settings.last_update_check)
+
+            updater.checkSilentForUpdates = orig_check
+        end)
+
+        it("backs off 24 hours when silent update check reports an error", function()
+            package.loaded["ui/network/manager"] = {
+                isConnected = function() return true end,
+                hasDefaultRoute = function() return true end,
+                isOnline = function() return true end,
+            }
+
+            local saved_settings = nil
+            plugin.ai_helper = {
+                settings = { last_update_check = 0, beta_channel_enabled = false },
+                saveSettings = function(_, s) saved_settings = s end,
+            }
+
+            local updater = require("xray_updater")
+            local orig_check = updater.checkSilentForUpdates
+            updater.checkSilentForUpdates = function(loc, use_beta, opts)
+                if opts and opts.on_done then
+                    opts.on_done("error", { error = "dns timeout" })
+                end
+            end
+
+            plugin:checkWeeklyUpdate()
+            assert.is_not_nil(saved_settings)
+            -- now - 7 days + 1 day = now - 6 days
+            local expected = now - (7 * 24 * 3600) + (24 * 3600)
+            assert.are.equal(expected, saved_settings.last_update_check)
+
+            updater.checkSilentForUpdates = orig_check
+        end)
+
+        it("defers by 15 seconds when background AI or unit scan is active", function()
+            package.loaded["ui/network/manager"] = {
+                isConnected = function() return true end,
+                hasDefaultRoute = function() return true end,
+                isOnline = function() return true end,
+            }
+
+            plugin.ai_helper = {
+                settings = { last_update_check = 0, beta_channel_enabled = false },
+                _async_child_pid = 1234,
+                saveSettings = function() end,
+            }
+
+            plugin:checkWeeklyUpdate()
+            assert.are.equal(1, #scheduled)
+            assert.are.equal(now + 15, scheduled[1].time)
+        end)
+    end)
+
+    describe("populateBatchTemporalGates (Ultra & Manual modes)", function()
+        it("populates text-anchored visible_from and states for Ultra/Manual fetches and appends evolved states on update", function()
+            plugin.ui.document.getToc = function()
+                return {
+                    { title = "Stave 1", page = 2 },
+                    { title = "Stave 3", page = 58 },
+                }
+            end
+            plugin.ui.document.findAllText = function(self_doc, pat)
+                local hits = {}
+                if pat:find("Scrooge") then
+                    table.insert(hits, { matched_text = "Scrooge", start = "xp_p2" })
+                end
+                if pat:find("Ghost") then
+                    table.insert(hits, { matched_text = "Ghost of Christmas Present", start = "xp_p84" })
+                end
+                return hits
+            end
+            plugin.ui.document.getPageFromXPointer = function(self_doc, xp)
+                if xp == "xp_p2" then return 2 end
+                if xp == "xp_p84" then return 84 end
+                return 1
+            end
+            plugin.getCurrentChapterIndex = function(self_p, p)
+                return (p and p >= 58) and 2 or 1
+            end
+
+            -- Batch 1: Ultra fetch at page 7 (window 1..7)
+            local batch1 = {
+                characters = {
+                    { name = "Ebenezer Scrooge", aliases = { "Scrooge" }, description = "Stave 1 miser" }
+                },
+                locations = {},
+                historical_figures = {},
+                terms = {
+                    { name = "Stave", definition = "Chapter" }
+                },
+                timeline = {},
+            }
+            plugin:finalizeXRayData(batch1, "A Christmas Carol", "Dickens", "Scrooge", false, true, 7, 1)
+
+            local scrooge = plugin.characters[1]
+            assert.is_not_nil(scrooge.visible_from)
+            assert.are.equal(2, scrooge.visible_from.page_hint)
+            assert.are.equal(1, #scrooge.states)
+            assert.are.equal(2, scrooge.states[1].page_hint)
+            assert.are.equal("Stave 1 miser", scrooge.states[1].description)
+
+            -- Batch 2: Ultra update at page 106 (window 58..106)
+            local batch2 = {
+                characters = {
+                    { name = "Ebenezer Scrooge", aliases = { "Scrooge" }, description = "Stave 3 penitent" },
+                    { name = "Ghost of Christmas Present", aliases = { "Spirit" }, description = "Jolly giant" },
+                },
+                locations = {},
+                historical_figures = {},
+                terms = {},
+                timeline = {},
+            }
+            plugin:finalizeXRayData(batch2, "A Christmas Carol", "Dickens", "Scrooge Ghost", true, true, 106, 58)
+
+            local updated_scrooge = plugin.characters[1]
+            assert.are.equal(2, updated_scrooge.visible_from.page_hint)
+            assert.are.equal(2, #updated_scrooge.states)
+            assert.are.equal(2, updated_scrooge.states[1].page_hint)
+            assert.are.equal(106, updated_scrooge.states[2].page_hint)
+            assert.are.equal("Stave 3 penitent", updated_scrooge.states[2].description)
+
+            local present = plugin.characters[2]
+            assert.is_not_nil(present.visible_from)
+            assert.are.equal(84, present.visible_from.page_hint)
+            assert.are.equal(2, present.visible_from.chapter_index)
         end)
     end)
 end)

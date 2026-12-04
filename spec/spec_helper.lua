@@ -1,4 +1,6 @@
 -- spec_helper.lua
+-- Unit scanner must not fork during tests
+_G.XRAY_DISABLE_UNIT_SUBPROCESS = true
 package.path = package.path .. ";xray.koplugin/?.lua"
 package.path = package.path .. ";/home/jpautz/.luarocks/share/lua/5.1/?.lua"
 package.path = package.path .. ";/home/jpautz/.luarocks/share/lua/5.1/?/init.lua"
@@ -63,14 +65,17 @@ package.loaded["logger"] = {
     info = function(...) end,
     warn = function(...) end,
     err = function(...) end,
+    error = function(...) end,
     debug = function(...) end
 }
 
 package.loaded["xray_logger"] = {
+    init = function(...) end,
     log = function(...) end,
     info = function(...) end,
     warn = function(...) end,
     err = function(...) end,
+    error = function(...) end,
 }
 
 package.loaded["datastorage"] = {
@@ -114,6 +119,7 @@ package.loaded["ui/uimanager"] = {
         local f = b or a
         if type(f) == "function" then f() end
     end,
+    unschedule = function(self, action) end,
     setDirty = function() end,
     forceRePaint = function() end,
     getTime = function() return 0 end,
@@ -396,12 +402,20 @@ package.loaded["gettext"] = {
     getLanguage = function() return "en" end
 }
 package.loaded["ui/trapper"] = {
-    dismissableRunInSubprocess = function(_, _, f) return true, f() end
-}
-package.loaded["xray_logger"] = {
-    log = function(...) end,
+    wrap = function(_, fn) if fn then fn() end; return true end,
+    dismissableRunInSubprocess = function(_, task, widget)
+        if type(task) == "function" then
+            return true, task()
+        elseif type(widget) == "function" then
+            return true, widget()
+        end
+        return true
+    end
 }
 package.loaded["ui/network/manager"] = {
+    isConnected = function() return true end,
+    hasDefaultRoute = function() return true end,
+    isOnline = function() return true end,
     runWhenOnline = function(self, fn)
         local callback = type(self) == "function" and self or fn
         if callback then callback() end
@@ -436,6 +450,7 @@ function _G.createMockPlugin()
         ui = {
             document = {
                 file = "test_book.epub",
+                isReflowable = function() return true end,
                 getToc = function() return {} end,
                 getProps = function() return { title = "Test Title", authors = "Test Author" } end,
                 compareXPointers = function(self_doc, xp1, xp2)

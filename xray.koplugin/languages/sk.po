@@ -21,6 +21,10 @@ msgstr "Načítanie z AI dokončené!"
 msgid "ai_key_required"
 msgstr "Je potrebný API kľúč pre AI."
 
+# en-hash: a4e9e2c65cde081ec09ea25662b87feb
+msgid "ai_link_confirm_title"
+msgstr "Rovnaká entita v inom príbehu?"
+
 # en-hash: ba33be58a8b8f658193f4b86c5e05b71
 msgid "ai_merge_confirm_title"
 msgstr "AI zistila duplikát"
@@ -36,6 +40,18 @@ msgstr "AI kontrola"
 # en-hash: aeb5711552b5cd7ae34cc3c3393052f8
 msgid "ai_scanning_duplicates"
 msgstr "AI hľadá duplikáty..."
+
+# en-hash: 92bf6045d6ab18f624a09ab3db94e6e8
+msgid "anthology_detected_status"
+msgstr "Aktívne: Režim antológie (detekovaných %d príbehov)"
+
+# en-hash: 081e6ad774c306966efd2fc06ef87ca3
+msgid "anthology_other_entities_header"
+msgstr "Iné entity"
+
+# en-hash: eeee17da3225436bc4496e9e65d9ced5
+msgid "anthology_this_story_header"
+msgstr "Tento príbeh"
 
 # en-hash: ad608bec35300c1dbb0180723f2f6b9f
 msgid "ask_later"
@@ -145,9 +161,13 @@ msgstr "Odborná literatúra"
 msgid "book_mode_saved"
 msgstr "Typ knihy uložený!"
 
-# en-hash: 9ea3cd79552afa39d886f96f4b101991
+# en-hash: ba510a2750d6c96af65ce56392f03d5b
 msgid "book_type_about"
-msgstr "Typ knihy určuje, akú stratégiu extrakcie AI použije.\n\n[B]• Beletria:[/B] Zameriava sa na postavy, časovú os a pojmy zo sveta príbehu (frakcie, kúzla, reálie atď.).\n[B]• Odborná literatúra:[/B] Zameriava sa na odborné pojmy, koncepty a historické osobnosti.\n\n[B]Automatické rozpoznanie[/B] nechá AI rozhodnúť po [B]prvom[/B] načítaní.\n\n[B]Poznámka:[/B] Toto nastavenie sa ukladá [B]pre každú knihu zvlášť[/B]. Vlastná voľba má prednosť pred automatickým rozpoznaním aj globálnymi nastaveniami."
+msgstr "Typ knihy určuje použitú stratégiu AI extrakcie.\n\n[B]• Beletria:[/B] Zameriava sa na postavy, časovú os a pojmy budovania sveta (frakcie, kúzla, lore atď.).\n[B]• Náučná literatúra:[/B] Zameriava sa na technické pojmy, koncepty a historické osobnosti.\n[B]• Antológia/Poviedky:[/B] Obmedzuje AI extrakciu, zoznamy entít a zlučovanie duplikátov na jednotlivé príbehy na základe obsahu.\n\n[B]Auto-detekcia[/B] umožní AI rozhodnúť po [B]prvom[/B] načítaní.\n\n[B]Poznámka:[/B] Toto nastavenie sa ukladá [B]pre každú knihu[/B]. Vlastná voľba prepíše predvolenú auto-detekciu alebo globálne nastavenia."
+
+# en-hash: 599cc5358bc649fda4a6e722366d9f3a
+msgid "book_type_anthology"
+msgstr "Antológia/Poviedky"
 
 # en-hash: e67731741de13a0fcd235ea7630e8ebc
 msgid "book_type_auto"
@@ -160,6 +180,10 @@ msgstr "Beletria"
 # en-hash: 314bf1da631aba7851556f01b79c3fef
 msgid "book_type_nonfiction"
 msgstr "Odborná literatúra"
+
+# en-hash: c02ca3d96fc7a1ba9384baf7ec55ba54
+msgid "book_type_redetect"
+msgstr "Znovu zistiť štruktúru antológie"
 
 # en-hash: 7deeb207a3f824e059410b7f6f118e60
 msgid "btn_clear_key"
@@ -229,6 +253,10 @@ msgstr "NASTAVENÉ"
 msgid "confirm"
 msgstr "Potvrdiť"
 
+# en-hash: b59432f3e47e0715eaed12d828c25efb
+msgid "confirm_anthology_omnibus"
+msgstr "Táto kniha vyzerá ako omnibus viacerých románov. Chcete povoliť režim antológie (oddeľovanie postáv a miest podľa románu)?"
+
 # en-hash: af56aa659f5ec4ce42bb02c3b75dd111
 msgid "confirm_clear_all_keys"
 msgstr "Naozaj chcete vymazať všetky nastavené API kľúče a vlastné koncové body?\n\nZ tohto zariadenia sa odstránia všetky uložené kľúče."
@@ -240,10 +268,6 @@ msgstr "Vymazať nastavený API kľúč pre %s?"
 # en-hash: d3d2e617335f08df83599665eef8a418
 msgid "continue_in_background"
 msgstr "Zavrieť"
-
-# en-hash: 9cfefed8fb9497baa5cd519d7d2bb5d7
-msgid "current_language"
-msgstr "sk"
 
 # en-hash: 97b9ad7336ac722cf16044cf603bfe10
 msgid "current_mode"
@@ -325,6 +349,38 @@ msgstr "Dokument nie je dostupný"
 msgid "dont_ask_again"
 msgstr "Už sa nepýtať"
 
+# en-hash: ac85b245abd78e8e8c6b73405ab9e6e2
+msgid "entity_bionic_note_full"
+msgstr "Bionic Reading delí slová naprieč značkami formátovania, čo nie je kompatibilné s podčiarknutím entít.\n\nPre najlepší výkon použite radšej rýchle písmo."
+
+# en-hash: 93c29cefa5c33d79b352bbf0caa1b6cc
+msgid "entity_bionic_note_menu"
+msgstr "Poznámka: Nie je kompatibilné s Bionic Reading"
+
+# en-hash: 5be72f3e715f611fe47bd980268ba9e9
+msgid "entity_cache_refreshing_menu"
+msgstr "Používajú sa vyrovnané podčiarknutia, obnovuje sa..."
+
+# en-hash: 994d06622c761cbceb384fd10a0b53f3
+msgid "entity_cat_characters"
+msgstr "Postavy"
+
+# en-hash: 60b01aa51c38e7a952d2760bf1584915
+msgid "entity_cat_historical_figures"
+msgstr "Historické osobnosti"
+
+# en-hash: eebd338ddbd547e41e4a1296de82963a
+msgid "entity_cat_locations"
+msgstr "Miesta"
+
+# en-hash: 6f1bf85c9ebb3c7fa26251e1e335e032
+msgid "entity_cat_terms"
+msgstr "Pojmy"
+
+# en-hash: 7f8d44e56b29adc0723f9a93b50f757f
+msgid "entity_footnotes_enabled"
+msgstr "Povoliť poznámky entít pod čiarou"
+
 # en-hash: 2593c7ce3ff937293feb1e61c152e551
 msgid "entity_label_characters"
 msgstr "postavy"
@@ -333,9 +389,69 @@ msgstr "postavy"
 msgid "entity_label_locations"
 msgstr "miesta"
 
+# en-hash: 2e507ae5d58861d457e684dfe05b9593
+msgid "entity_manual_scan_button"
+msgstr "Skenovať/Znova skenovať"
+
+# en-hash: 36324dd0d3b8f85672997ee73d97df2c
+msgid "entity_mention_mode_all"
+msgstr "Všetky výskyty na stránke"
+
+# en-hash: 5c350c6e7c9b9cf91450fa218e6b41f5
+msgid "entity_mention_mode_first"
+msgstr "Iba prvý výskyt na stránke"
+
+# en-hash: fce740bb09cdf01950bef228e7c9eaca
+msgid "entity_mention_mode_title"
+msgstr "Režim zobrazenia výskytov"
+
+# en-hash: b9404d19e4d6eda964c4e8dc42e41bf0
+msgid "entity_new_feature_desc"
+msgstr "X-Ray môže v knihách podčiarkovať postavy, historické osobnosti, miesta a pojmy. Klepnutím na meno zobrazíte popis bez opustenia stránky.\n\nPrispôsobiteľné v nastaveniach: štýl podčiarknutia, typ okna (bublina alebo panel), zmienky a kategórie."
+
+# en-hash: 577648e5ec08d775a38c0cd140bc8664
+msgid "entity_new_feature_enable"
+msgstr "Povoliť podčiarknutie"
+
+# en-hash: 298d15e5db70c2c72dd87d28e98f0ed8
+msgid "entity_new_feature_keep_disabled"
+msgstr "Ponechať zakázané"
+
+# en-hash: 23cc0a0220ed5c21f92dd9ff994caaba
+msgid "entity_new_feature_title"
+msgstr "Poznámky entít pod čiarou"
+
+# en-hash: 2f87b6e0ed7427b4a49f4e0836064b66
+msgid "entity_no_description"
+msgstr "Zatiaľ nie je k dispozícii žiadny popis."
+
 # en-hash: b972b14200d0fad941304c0b361a18f0
 msgid "entity_not_found"
 msgstr "'%s' sa nenašlo medzi postavami ani miestami."
+
+# en-hash: c6c71afd05ba6c709f781bebdb22b111
+msgid "entity_popup_style_footnote"
+msgstr "Panel poznámky (Plné akcie)"
+
+# en-hash: 8646c8be3ff422d04e609616e0a3b9fd
+msgid "entity_popup_style_title"
+msgstr "Štýl zobrazenia vyskakovacieho okna"
+
+# en-hash: f207506358ab76beee7772026219bc64
+msgid "entity_popup_style_tooltip"
+msgstr "Kompaktná bublina"
+
+# en-hash: e13ea94df0db0d6ba838b2d1cc9cba92
+msgid "entity_scanning_book"
+msgstr "Skenovanie knihy pre poznámky pod čiarou..."
+
+# en-hash: 758d09329b7f85865be8292d836efe97
+msgid "entity_scanning_title"
+msgstr "X-Ray: Poznámky entít pod čiarou"
+
+# en-hash: 37a611b3aed746b1f20cd611500496f2
+msgid "entity_style_settings"
+msgstr "Nastavenia štýlu a podčiarknutia"
 
 # en-hash: 76a40e4f974fd895a0a2598c1cee28b4
 msgid "entity_type_character"
@@ -487,7 +603,7 @@ msgstr "Evolúcia entít sleduje, ako sa postavy, miesta a pojmy vyvíjajú napr
 
 # en-hash: 8a193135a3bc4b4998dfc09f31602b3f
 msgid "evolution_title"
-msgstr "Vývoj"
+msgstr "Dejová línia: %s"
 
 # en-hash: bd109e1437d54acaada2eb31eebd39d2
 msgid "extracting_more_characters"
@@ -509,13 +625,13 @@ msgstr "Pre '%s' sa nenašli žiadne dáta X-Ray. Chcete to vyhľadať?"
 msgid "fetch_successful"
 msgstr "Načítanie úspešné"
 
-# en-hash: 628671947a82f87c18a98ee9b6ff8b00
+# en-hash: 572e520194e629b3b906bb5b3e5bce2d
 msgid "fetching_ai"
-msgstr "Načítavam X-Ray..."
+msgstr "Získava sa z %s..."
 
-# en-hash: cfecb2031470d0e28420642fc37ab55f
+# en-hash: 2b05ded75b73f463504a742fe3492e55
 msgid "fetching_author"
-msgstr "Načítavam autora..."
+msgstr "Sťahujú sa informácie o autorovi z %s..."
 
 # en-hash: 403bf4429b560eb3652c17997d655811
 msgid "fetching_series_context"
@@ -540,6 +656,10 @@ msgstr "Režim celej knihy"
 # en-hash: 224900ca5b99a949b6fe8a5c0360f5ff
 msgid "gemini_key_hint"
 msgstr "Zadajte svoj bezplatný kľúč Gemini z Google AI Studio (začína AQ. alebo AIzaSy...):"
+
+# en-hash: e743adccf6972021e1bbf252702394d8
+msgid "highlight_menu_btn"
+msgstr "Ponuka zvýraznenia"
 
 # en-hash: f850d33c4743163bf7e06b8fde0855a6
 msgid "horizon_1"
@@ -617,7 +737,7 @@ msgstr "Obľúbené"
 msgid "img_tab_series"
 msgstr "Séria"
 
-# en-hash: be53a0541a6d36f6ecb879fa2c584b08
+# en-hash: 911af7aa209e00b49f3d6fd2afa92564
 msgid "img_untitled"
 msgstr "Obrázok"
 
@@ -708,6 +828,18 @@ msgstr "Jazyk bol zmenený."
 # en-hash: 61057a0c84605444201929bdd72014f0
 msgid "later"
 msgstr "Neskôr"
+
+# en-hash: 97e7c9a7d06eac006a28bf05467fcc8b
+msgid "link_button"
+msgstr "Prepojiť"
+
+# en-hash: f3ccbc8f73b43395dfd0b05a4e26ad47
+msgid "link_same_as_label"
+msgstr "ROVNAKÉ AKO"
+
+# en-hash: 61c92819aa4dda5e37773cf8116ee017
+msgid "link_this_story_label"
+msgstr "TENTO PRÍBEH"
 
 # en-hash: 94f97454f5a2c6bbca33f92d4818fcef
 msgid "linked_entries"
@@ -953,6 +1085,14 @@ msgstr "Nastavenia zobrazenia a rozhrania"
 msgid "menu_enter_custom_model"
 msgstr "Zadať vlastný model..."
 
+# en-hash: 5d8cafb3474ef8ffde41bb6e85bf5acc
+msgid "menu_entity_categories"
+msgstr "Kategórie entít"
+
+# en-hash: 23cc0a0220ed5c21f92dd9ff994caaba
+msgid "menu_entity_footnotes"
+msgstr "Poznámky entít pod čiarou"
+
 # en-hash: c78507f1735096000bbc8f4b4ddfc289
 msgid "menu_entity_ui_mode"
 msgstr "Štýl popisu položiek"
@@ -1072,6 +1212,10 @@ msgstr "Cloud Relay (odporúčané — funguje všade)"
 # en-hash: cce94c5e2e1e515981d108a91b9a2bdc
 msgid "menu_setup_local"
 msgstr "Lokálna Wi-Fi (offline LAN)"
+
+# en-hash: a79d5f424342db40e3be1b3c3f8a2e73
+msgid "menu_story_toc_depth"
+msgstr "Úroveň obsahu poviedok"
 
 # en-hash: 31d109d162629f8d0cfc8ce8316c0567
 msgid "menu_terms"
@@ -1301,11 +1445,7 @@ msgstr "Dejová línia"
 msgid "paste_clipboard_confirm"
 msgstr "Použiť API kľúč zo schránky pre %s?"
 
-# en-hash: 607481fc96e754b33650eb171aac9447
-msgid "path"
-msgstr "plugins/xray.koplugin"
-
-# en-hash: 046763a0d64321194477604b7751c8e4
+# en-hash: 4a5e6fc7e545f448d7e82b67d987f61f
 msgid "pending_duplicates_prompt"
 msgstr "AI pri poslednom načítaní našla možné duplicitné miesta: %d. Skontrolovať teraz?"
 
@@ -1364,6 +1504,10 @@ msgstr "Predgenerujte nadchádzajúce kapitoly na pozadí, kým ste online. Popi
 # en-hash: dca66de2b9060580aeee1ad0b51381ac
 msgid "pregenerate_confirm_text"
 msgstr "Toto sekvenčne skenuje a analyzuje všetkých %d kapitol na pozadí. Nové stavy postáv, miesta a glosáre zostanú bez spoilerov, kým sa k nim nedostanete.\n\nPokračovať?"
+
+# en-hash: 7c1e119b842516954f1738e63d2c2cca
+msgid "pregeneration_already_up_to_date"
+msgstr "Všetky kapitoly sú už aktuálne."
 
 # en-hash: 8474e54bad0a6acdfa4c577f3cce833b
 msgid "pregeneration_complete"
@@ -1433,6 +1577,10 @@ msgstr "Znovu vytvoriť dáta X-Ray"
 msgid "refresh"
 msgstr "Obnoviť"
 
+# en-hash: 50c6181a8ce0b168952945bc4029e90f
+msgid "regenerate_all"
+msgstr "Znovu vygenerovať všetko"
+
 # en-hash: d98ac12774fca5c3cbaffe276840c55f
 msgid "reject_pair"
 msgstr "Odmietnuť"
@@ -1441,11 +1589,15 @@ msgstr "Odmietnuť"
 msgid "relookup_button"
 msgstr "Znova vyhľadať '%s'"
 
+# en-hash: 2b918509640736f9fbbb1648b9d5f754
+msgid "resume_remaining"
+msgstr "Pokračovať (zostáva %d)"
+
 # en-hash: 457dd55184faedb7885afd4009d70163
 msgid "review"
 msgstr "Skontrolovať"
 
-# en-hash: c9cc8cce247e49bae79f15173ce97354
+# en-hash: 1ab68556edc631c3b7691ceeae8134ab
 msgid "save"
 msgstr "Uložiť"
 
@@ -1573,9 +1725,33 @@ msgstr "Zastaviť"
 msgid "stop_pregeneration"
 msgstr "Zastaviť predbežnú generáciu"
 
-# en-hash: d725036d492c380f06f4eb32f5704bc9
+# en-hash: 582ff616b727759a2208c65b27b0d309
+msgid "story_recurring_pill"
+msgstr "Opakujúci sa"
+
+# en-hash: 245c5455c755c0a810c1dfbc60da7c46
+msgid "story_toc_depth_1"
+msgstr "Úroveň 1 (hlavné položky)"
+
+# en-hash: 50054c30f83995c52e0fae4b515ea541
+msgid "story_toc_depth_2"
+msgstr "Úroveň 2 (pod časťami / zväzkami)"
+
+# en-hash: 8f60a63315c55e659b1a2dd5064ceae8
+msgid "story_toc_depth_3"
+msgstr "Úroveň 3"
+
+# en-hash: fe76430c4349276410380e48e785f48f
+msgid "story_toc_depth_auto"
+msgstr "Auto-detekcia (odporúčané)"
+
+# en-hash: d5ab485b1eaa22b6fb5e355f48859545
+msgid "story_toc_depth_desc"
+msgstr "Vyberte úroveň obsahu, ktorá predstavuje jednotlivé príbehy:"
+
+# en-hash: d7c6deb856024d209d52d833b9f4c95d
 msgid "term_not_found"
-msgstr "Pojem sa nenašiel."
+msgstr "Nenašiel sa žiadny výraz zodpovedajúci '%s'"
 
 # en-hash: 1ecbe04157c9f7433d24d17cf5e70564
 msgid "testing_api_keys"
@@ -1740,6 +1916,18 @@ msgstr "Stredná"
 # en-hash: 2e507ae5d58861d457e684dfe05b9593
 msgid "unit_manual_scan_button"
 msgstr "Skenovať/znova skenovať"
+
+# en-hash: b3b24cfd3d8eba59942f1fe0a82d13d5
+msgid "unit_scan_cancelled"
+msgstr "Skenovanie jednotiek zrušené"
+
+# en-hash: c5021e0e3a163d2e9957e23b6f09619f
+msgid "unit_scan_running_menu"
+msgstr "Skenovanie…"
+
+# en-hash: 617a73ce0c977a6adf8ef2de515180ab
+msgid "unit_scan_waiting_fetch"
+msgstr "Skenovanie jednotiek sa začne po dokončení sťahovania X-Ray."
 
 # en-hash: b9f5c797ebbf55adccdd8539a65a0241
 msgid "unit_scan_written_disabled"
@@ -1917,10 +2105,6 @@ msgstr "Čo je nové:"
 msgid "updating_ai"
 msgstr "Aktualizujem X-Ray..."
 
-# en-hash: 0d1b08c34858921bc7c662b228acb7ba
-msgid "val"
-msgstr "???"
-
 # en-hash: 1739e3ae6d734407aef8af879665b8ee
 msgid "validate_keys_title"
 msgstr "Stav a overenie API kľúčov"
@@ -2037,9 +2221,17 @@ msgstr "VITAJTE V X-RAY"
 msgid "xray_disabled_label"
 msgstr "Vypnuté"
 
-# en-hash: 00d23a76e43b46dae9ec7aa9dcbebb32
-msgid "xray_enabled_label"
-msgstr "Zapnuté"
+# en-hash: f985e0d7d99a942354d25b3ca82e2dbd
+msgid "xray_mode_about"
+msgstr "Riadi integráciu X-Ray s výberom textu pri čítaní:\n\n• [B]Tlačidlo v ponuke:[/B] Pridá tlačidlo „X-Ray“ do slovníka a ponuky zvýraznenia KOReaderu.\n• [B]Automatické vyskakovacie okno pri zvýraznení:[/B] Okamžite otvorí X-Ray, keď vyberiete slovo alebo meno s údajmi X-Ray, čím preskočí ponuku zvýraznenia. Ak sa žiadne údaje nezhodujú, zobrazí sa bežná ponuka. Tlačidlo „Ponuka zvýraznenia“ v okne môžete kedykoľvek použiť na zvýraznenie alebo vyhľadanie v slovníku.\n• [B]Zakázané:[/B] Skryje tlačidlá vyhľadávania X-Ray v texte."
+
+# en-hash: 9c80703132b544548dbcfcf70e216f38
+msgid "xray_mode_auto_popup_label"
+msgstr "Automatické vyskakovacie okno pri zvýraznení"
+
+# en-hash: eeb0673b42314cc5bb1f98be372c9eda
+msgid "xray_mode_button_label"
+msgstr "Tlačidlo v ponuke (predvolené)"
 
 # en-hash: aa3045baed0aad489f96655b14b671ac
 msgid "xray_mode_desc"

@@ -21,6 +21,10 @@ msgstr "Recupero AI completato!"
 msgid "ai_key_required"
 msgstr "È necessaria una chiave API AI."
 
+# en-hash: a4e9e2c65cde081ec09ea25662b87feb
+msgid "ai_link_confirm_title"
+msgstr "Stessa entità in un'altra storia?"
+
 # en-hash: ba33be58a8b8f658193f4b86c5e05b71
 msgid "ai_merge_confirm_title"
 msgstr "Duplicato rilevato dall'AI"
@@ -36,6 +40,18 @@ msgstr "Scansione AI"
 # en-hash: aeb5711552b5cd7ae34cc3c3393052f8
 msgid "ai_scanning_duplicates"
 msgstr "L'AI sta cercando duplicati..."
+
+# en-hash: 92bf6045d6ab18f624a09ab3db94e6e8
+msgid "anthology_detected_status"
+msgstr "Attivo: Modalità Antologia (%d storie rilevate)"
+
+# en-hash: 081e6ad774c306966efd2fc06ef87ca3
+msgid "anthology_other_entities_header"
+msgstr "Altre entità"
+
+# en-hash: eeee17da3225436bc4496e9e65d9ced5
+msgid "anthology_this_story_header"
+msgstr "Questa storia"
 
 # en-hash: ad608bec35300c1dbb0180723f2f6b9f
 msgid "ask_later"
@@ -145,9 +161,13 @@ msgstr "Saggistica"
 msgid "book_mode_saved"
 msgstr "Modalità libro salvata!"
 
-# en-hash: 9ea3cd79552afa39d886f96f4b101991
+# en-hash: ba510a2750d6c96af65ce56392f03d5b
 msgid "book_type_about"
-msgstr "Il tipo di libro determina quale strategia di estrazione dell'IA viene utilizzata e quali funzionalità sono disponibili.\n\n- Narrativa: si concentra su narrativa, personaggi e sequenza temporale della trama.\n- Saggistica: si concentra su termini, concetti e figure storiche.\n\n\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\"Rilevamento automatico\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\" consentirà all'IA di decidere dopo il primo recupero.\n\n[B]Nota:[/B] Questa impostazione è salvata [B]per libro[/B]. Una scelta personalizzata prevale sul rilevamento automatico o sulle impostazioni globali."
+msgstr "Il Tipo di Libro determina quale strategia di estrazione AI viene utilizzata.\n\n[B]• Narrativa:[/B] Si concentra su personaggi, linea temporale e termini di world-building (fazioni, incantesimi, ambientazione, ecc.).\n[B]• Saggistica:[/B] Si concentra su termini tecnici, concetti e figure storiche.\n[B]• Antologie/Racconti:[/B] Limita l'estrazione AI, gli elenchi di entità e la fusione dei duplicati a ogni singola storia in base all'Indice.\n\n[B]Rilevamento Automatico[/B] lascerà decidere l'AI dopo il [B]primo[/B] recupero.\n\n[B]Nota:[/B] Questa impostazione viene salvata [B]per libro[/B]. Una scelta personalizzata sovrascrive il rilevamento automatico predefinito o le impostazioni globali."
+
+# en-hash: 599cc5358bc649fda4a6e722366d9f3a
+msgid "book_type_anthology"
+msgstr "Antologie/Racconti"
 
 # en-hash: e67731741de13a0fcd235ea7630e8ebc
 msgid "book_type_auto"
@@ -160,6 +180,10 @@ msgstr "Narrativa"
 # en-hash: 314bf1da631aba7851556f01b79c3fef
 msgid "book_type_nonfiction"
 msgstr "Saggistica"
+
+# en-hash: c02ca3d96fc7a1ba9384baf7ec55ba54
+msgid "book_type_redetect"
+msgstr "Rileva di nuovo la struttura dell'antologia"
 
 # en-hash: 7deeb207a3f824e059410b7f6f118e60
 msgid "btn_clear_key"
@@ -229,6 +253,10 @@ msgstr "IMPOSTATO"
 msgid "confirm"
 msgstr "Conferma"
 
+# en-hash: b59432f3e47e0715eaed12d828c25efb
+msgid "confirm_anthology_omnibus"
+msgstr "Questo libro sembra essere un omnibus di più romanzi. Vuoi attivare la Modalità Antologia (separando personaggi e luoghi per romanzo)?"
+
 # en-hash: af56aa659f5ec4ce42bb02c3b75dd111
 msgid "confirm_clear_all_keys"
 msgstr "Sei sicuro di voler cancellare tutte le chiavi API configurate e gli endpoint personalizzati?\n\nQuesto rimuoverà tutte le chiavi salvate da questo dispositivo."
@@ -240,10 +268,6 @@ msgstr "Cancellare la chiave API configurata per %s?"
 # en-hash: d3d2e617335f08df83599665eef8a418
 msgid "continue_in_background"
 msgstr "Chiudi"
-
-# en-hash: 9cfefed8fb9497baa5cd519d7d2bb5d7
-msgid "current_language"
-msgstr "it"
 
 # en-hash: 97b9ad7336ac722cf16044cf603bfe10
 msgid "current_mode"
@@ -287,7 +311,7 @@ msgstr "Configurazione API personalizzata %d salvata."
 
 # en-hash: 0bec527ee74be1c3e327221a74853bca
 msgid "desc_len_about_chars"
-msgstr "DESCRIZIONI DEI PERSONAGGI\n\n• Breve (~80 caratteri): nome, ruolo e una breve nota.\n• Predefinito (~200 caratteri): analisi standard.\n• Dettagliato (~350 caratteri): studio approfondito del personaggio con tratti e motivazioni.\n• Molto dettagliato (~500 caratteri): analisi approfondita.\n\nTRADE-OFF\nDescrizioni più lunghe → meno caratteri restituiti durante i recuperi iniziali/completi. Le successive esecuzioni di \\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\"Recupera altro\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\" non sono influenzate."
+msgstr "DESCRIZIONI DEI PERSONAGGI\n\n• Breve (~80 caratteri): nome, ruolo e una breve nota.\n• Predefinito (~200 caratteri): analisi standard.\n• Dettagliato (~350 caratteri): studio approfondito del personaggio con tratti e motivazioni.\n• Molto dettagliato (~500 caratteri): analisi approfondita.\n\nTRADE-OFF\nDescrizioni più lunghe → meno caratteri restituiti durante i recuperi iniziali/completi. Le successive esecuzioni di \"Recupera altro\" non sono influenzate."
 
 # en-hash: d286e548e835ec6e3280b7af6bd717bc
 msgid "desc_len_about_hist"
@@ -325,6 +349,38 @@ msgstr "Documento non disponibile"
 msgid "dont_ask_again"
 msgstr "Non chiedermelo più"
 
+# en-hash: ac85b245abd78e8e8c6b73405ab9e6e2
+msgid "entity_bionic_note_full"
+msgstr "Bionic Reading divide le parole attraverso tag di formattazione inline, il che non è compatibile con le sottolineature delle entità.\n\nUsa invece un carattere veloce per prestazioni ottimali."
+
+# en-hash: 93c29cefa5c33d79b352bbf0caa1b6cc
+msgid "entity_bionic_note_menu"
+msgstr "Nota: Non compatibile con Bionic Reading"
+
+# en-hash: 5be72f3e715f611fe47bd980268ba9e9
+msgid "entity_cache_refreshing_menu"
+msgstr "Uso delle sottolineature in cache, aggiornamento in corso…"
+
+# en-hash: 994d06622c761cbceb384fd10a0b53f3
+msgid "entity_cat_characters"
+msgstr "Personaggi"
+
+# en-hash: 60b01aa51c38e7a952d2760bf1584915
+msgid "entity_cat_historical_figures"
+msgstr "Figure storiche"
+
+# en-hash: eebd338ddbd547e41e4a1296de82963a
+msgid "entity_cat_locations"
+msgstr "Luoghi"
+
+# en-hash: 6f1bf85c9ebb3c7fa26251e1e335e032
+msgid "entity_cat_terms"
+msgstr "Termini"
+
+# en-hash: 7f8d44e56b29adc0723f9a93b50f757f
+msgid "entity_footnotes_enabled"
+msgstr "Attiva note a piè di pagina entità"
+
 # en-hash: 2593c7ce3ff937293feb1e61c152e551
 msgid "entity_label_characters"
 msgstr "personaggi"
@@ -333,9 +389,69 @@ msgstr "personaggi"
 msgid "entity_label_locations"
 msgstr "luoghi"
 
+# en-hash: 2e507ae5d58861d457e684dfe05b9593
+msgid "entity_manual_scan_button"
+msgstr "Scansiona/Riscansiona"
+
+# en-hash: 36324dd0d3b8f85672997ee73d97df2c
+msgid "entity_mention_mode_all"
+msgstr "Tutte le menzioni per pagina"
+
+# en-hash: 5c350c6e7c9b9cf91450fa218e6b41f5
+msgid "entity_mention_mode_first"
+msgstr "Solo prima menzione per pagina"
+
+# en-hash: fce740bb09cdf01950bef228e7c9eaca
+msgid "entity_mention_mode_title"
+msgstr "Modalità visualizzazione menzioni"
+
+# en-hash: b9404d19e4d6eda964c4e8dc42e41bf0
+msgid "entity_new_feature_desc"
+msgstr "X-Ray può sottolineare personaggi, figure storiche, luoghi e termini nei tuoi libri. Tocca un nome per vederne la descrizione senza lasciare la pagina.\n\nPersonalizzabile nelle impostazioni: stile di sottolineatura, tipo di popup (bolla o pannello), menzioni e categorie."
+
+# en-hash: 577648e5ec08d775a38c0cd140bc8664
+msgid "entity_new_feature_enable"
+msgstr "Attiva sottolineatura"
+
+# en-hash: 298d15e5db70c2c72dd87d28e98f0ed8
+msgid "entity_new_feature_keep_disabled"
+msgstr "Mantieni disattivato"
+
+# en-hash: 23cc0a0220ed5c21f92dd9ff994caaba
+msgid "entity_new_feature_title"
+msgstr "Note a piè di pagina entità"
+
+# en-hash: 2f87b6e0ed7427b4a49f4e0836064b66
+msgid "entity_no_description"
+msgstr "Nessuna descrizione ancora disponibile."
+
 # en-hash: b972b14200d0fad941304c0b361a18f0
 msgid "entity_not_found"
 msgstr "'%s' non è stato trovato come personaggio o luogo."
+
+# en-hash: c6c71afd05ba6c709f781bebdb22b111
+msgid "entity_popup_style_footnote"
+msgstr "Pannello nota (Azioni complete)"
+
+# en-hash: 8646c8be3ff422d04e609616e0a3b9fd
+msgid "entity_popup_style_title"
+msgstr "Stile di visualizzazione popup"
+
+# en-hash: f207506358ab76beee7772026219bc64
+msgid "entity_popup_style_tooltip"
+msgstr "Tooltip compatto (Fumetto)"
+
+# en-hash: e13ea94df0db0d6ba838b2d1cc9cba92
+msgid "entity_scanning_book"
+msgstr "Scansione del libro per le note a piè di pagina..."
+
+# en-hash: 758d09329b7f85865be8292d836efe97
+msgid "entity_scanning_title"
+msgstr "X-Ray: Note a piè di pagina entità"
+
+# en-hash: 37a611b3aed746b1f20cd611500496f2
+msgid "entity_style_settings"
+msgstr "Impostazioni stile e sottolineatura"
 
 # en-hash: 76a40e4f974fd895a0a2598c1cee28b4
 msgid "entity_type_character"
@@ -487,7 +603,7 @@ msgstr "L'evoluzione delle entità traccia come personaggi, luoghi e termini si 
 
 # en-hash: 8a193135a3bc4b4998dfc09f31602b3f
 msgid "evolution_title"
-msgstr "Evoluzione"
+msgstr "Arco narrativo: %s"
 
 # en-hash: bd109e1437d54acaada2eb31eebd39d2
 msgid "extracting_more_characters"
@@ -509,13 +625,13 @@ msgstr "Nessun dato radiografico trovato per '%s'. Ti piacerebbe cercarlo?"
 msgid "fetch_successful"
 msgstr "Recupero riuscito"
 
-# en-hash: 628671947a82f87c18a98ee9b6ff8b00
+# en-hash: 572e520194e629b3b906bb5b3e5bce2d
 msgid "fetching_ai"
-msgstr "Recupero X-Ray..."
+msgstr "Recupero da %s..."
 
-# en-hash: cfecb2031470d0e28420642fc37ab55f
+# en-hash: 2b05ded75b73f463504a742fe3492e55
 msgid "fetching_author"
-msgstr "Recupero dell'autore..."
+msgstr "Recupero informazioni sull'autore da %s..."
 
 # en-hash: 403bf4429b560eb3652c17997d655811
 msgid "fetching_series_context"
@@ -540,6 +656,10 @@ msgstr "Modalità libro completo"
 # en-hash: 224900ca5b99a949b6fe8a5c0360f5ff
 msgid "gemini_key_hint"
 msgstr "Inserisci la tua chiave gratuita Gemini da Google AI Studio (inizia con AQ. o AIzaSy...):"
+
+# en-hash: e743adccf6972021e1bbf252702394d8
+msgid "highlight_menu_btn"
+msgstr "Menu Evidenziazione"
 
 # en-hash: f850d33c4743163bf7e06b8fde0855a6
 msgid "horizon_1"
@@ -617,7 +737,7 @@ msgstr "Preferiti"
 msgid "img_tab_series"
 msgstr "Serie"
 
-# en-hash: be53a0541a6d36f6ecb879fa2c584b08
+# en-hash: 911af7aa209e00b49f3d6fd2afa92564
 msgid "img_untitled"
 msgstr "Immagine"
 
@@ -709,6 +829,18 @@ msgstr "La lingua è cambiata. Riapri il menu per vedere le modifiche."
 msgid "later"
 msgstr "Più tardi"
 
+# en-hash: 97e7c9a7d06eac006a28bf05467fcc8b
+msgid "link_button"
+msgstr "Collega"
+
+# en-hash: f3ccbc8f73b43395dfd0b05a4e26ad47
+msgid "link_same_as_label"
+msgstr "IDENTICO A"
+
+# en-hash: 61c92819aa4dda5e37773cf8116ee017
+msgid "link_this_story_label"
+msgstr "QUESTA STORIA"
+
 # en-hash: 94f97454f5a2c6bbca33f92d4818fcef
 msgid "linked_entries"
 msgstr "Voci collegate"
@@ -723,7 +855,7 @@ msgstr "Abilitato"
 
 # en-hash: f2cb4c8134446083c3d2859f02c963f6
 msgid "linked_entries_setting_desc"
-msgstr "Le voci collegate collegano automaticamente personaggi, luoghi e figure storiche quando sono menzionati nelle rispettive descrizioni.\n\nDisabilitando questa opzione si nasconderà il pulsante \\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\"Voci collegate\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\" dalle finestre di dialogo dei dettagli."
+msgstr "Le voci collegate collegano automaticamente personaggi, luoghi e figure storiche quando sono menzionati nelle rispettive descrizioni.\n\nDisabilitando questa opzione si nasconderà il pulsante \"Voci collegate\" dalle finestre di dialogo dei dettagli."
 
 # en-hash: 75c2e35dd42abd75cdb8a9d4b0da8c20
 msgid "linked_none"
@@ -871,7 +1003,7 @@ msgstr "Scansione in corso... %1 di %2 capitoli"
 
 # en-hash: b9cb4acd779a0494cd5de4f263626662
 msgid "mentions_setting_desc"
-msgstr "La scansione delle menzioni ti consente di trovare ogni occorrenza di un personaggio o di un luogo nel libro. Ciò avviene automaticamente in background per garantire che il lettore rimanga reattivo.\n\nDisabilitando questa opzione si nasconderà il pulsante \\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\"Trova menzioni\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\"."
+msgstr "La scansione delle menzioni ti consente di trovare ogni occorrenza di un personaggio o di un luogo nel libro. Ciò avviene automaticamente in background per garantire che il lettore rimanga reattivo.\n\nDisabilitando questa opzione si nasconderà il pulsante \"Trova menzioni\"."
 
 # en-hash: 2c126ee6ce85ef471a3a0e096c78b724
 msgid "mentions_setting_title"
@@ -952,6 +1084,14 @@ msgstr "Impostazioni visualizzazione e interfaccia"
 # en-hash: bd44df2bee626fbc7db133d886c1cf63
 msgid "menu_enter_custom_model"
 msgstr "Inserisci il modello personalizzato..."
+
+# en-hash: 5d8cafb3474ef8ffde41bb6e85bf5acc
+msgid "menu_entity_categories"
+msgstr "Categorie entità"
+
+# en-hash: 23cc0a0220ed5c21f92dd9ff994caaba
+msgid "menu_entity_footnotes"
+msgstr "Note a piè di pagina entità"
 
 # en-hash: c78507f1735096000bbc8f4b4ddfc289
 msgid "menu_entity_ui_mode"
@@ -1072,6 +1212,10 @@ msgstr "Relay Cloud (Consigliato — funziona ovunque)"
 # en-hash: cce94c5e2e1e515981d108a91b9a2bdc
 msgid "menu_setup_local"
 msgstr "Wi-Fi locale (LAN offline)"
+
+# en-hash: a79d5f424342db40e3be1b3c3f8a2e73
+msgid "menu_story_toc_depth"
+msgstr "Livello Indice per Antologie"
 
 # en-hash: 31d109d162629f8d0cfc8ce8316c0567
 msgid "menu_terms"
@@ -1301,11 +1445,7 @@ msgstr "Arco narrativo"
 msgid "paste_clipboard_confirm"
 msgstr "Utilizzare la chiave API trovata negli appunti per %s?"
 
-# en-hash: 607481fc96e754b33650eb171aac9447
-msgid "path"
-msgstr "plugins/xray.koplugin"
-
-# en-hash: 046763a0d64321194477604b7751c8e4
+# en-hash: 4a5e6fc7e545f448d7e82b67d987f61f
 msgid "pending_duplicates_prompt"
 msgstr "L'intelligenza artificiale ha trovato %d possibili duplicati dall'ultimo recupero. Revisione adesso?"
 
@@ -1365,6 +1505,10 @@ msgstr "Pre-genera i capitoli successivi in background mentre sei online, manten
 msgid "pregenerate_confirm_text"
 msgstr "Questo eseguirà la scansione e l'analisi sequenziale di tutti i %d capitoli in background. Gli stati dei personaggi, i luoghi e i termini del glossario appena scoperti rimarranno liberi da spoiler finché non li raggiungerai.\n\nContinuare?"
 
+# en-hash: 7c1e119b842516954f1738e63d2c2cca
+msgid "pregeneration_already_up_to_date"
+msgstr "Tutti i capitoli sono già aggiornati."
+
 # en-hash: 8474e54bad0a6acdfa4c577f3cce833b
 msgid "pregeneration_complete"
 msgstr "Pre-generazione completata!"
@@ -1399,7 +1543,7 @@ msgstr "Motivo"
 
 # en-hash: 1ec7919a887b228482b4fd9a80fcd324
 msgid "reasoning_about"
-msgstr "Controlla la profondità del \\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\"pensiero\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\" per i modelli di ragionamento:\n\n• Non impostato: nessuna istruzione specifica inviata; il modello utilizza le sue impostazioni predefinite interne.\n• Basso: estrazione rapida ed economica per libri semplici.\n• Medio: profondità bilanciata per la maggior parte delle narrazioni.\n• Alto: analisi dettagliata per reti di personaggi complesse.\n\nSi applica a: GPT-5.x (o1/o3/gpt-5), Claude (sonetto/opus/haiku) e Gemini 2.5+.\n\nNota: DeepSeek V4 funziona intrinsecamente: questa impostazione non ha alcun effetto su di esso."
+msgstr "Controlla la profondità del \"pensiero\" per i modelli di ragionamento:\n\n• Non impostato: nessuna istruzione specifica inviata; il modello utilizza le sue impostazioni predefinite interne.\n• Basso: estrazione rapida ed economica per libri semplici.\n• Medio: profondità bilanciata per la maggior parte delle narrazioni.\n• Alto: analisi dettagliata per reti di personaggi complesse.\n\nSi applica a: GPT-5.x (o1/o3/gpt-5), Claude (sonetto/opus/haiku) e Gemini 2.5+.\n\nNota: DeepSeek V4 funziona intrinsecamente: questa impostazione non ha alcun effetto su di esso."
 
 # en-hash: 655d20c1ca69519ca647684edbb2db35
 msgid "reasoning_high"
@@ -1433,6 +1577,10 @@ msgstr "Ricostruisci dati X-Ray"
 msgid "refresh"
 msgstr "Aggiorna"
 
+# en-hash: 50c6181a8ce0b168952945bc4029e90f
+msgid "regenerate_all"
+msgstr "Rigenera tutto"
+
 # en-hash: d98ac12774fca5c3cbaffe276840c55f
 msgid "reject_pair"
 msgstr "Rifiuta"
@@ -1441,11 +1589,15 @@ msgstr "Rifiuta"
 msgid "relookup_button"
 msgstr "Nuova ricerca '%s'"
 
+# en-hash: 2b918509640736f9fbbb1648b9d5f754
+msgid "resume_remaining"
+msgstr "Riprendi (%d rimanenti)"
+
 # en-hash: 457dd55184faedb7885afd4009d70163
 msgid "review"
 msgstr "Rivedi"
 
-# en-hash: c9cc8cce247e49bae79f15173ce97354
+# en-hash: 1ab68556edc631c3b7691ceeae8134ab
 msgid "save"
 msgstr "Salva"
 
@@ -1573,7 +1725,31 @@ msgstr "Interrompi"
 msgid "stop_pregeneration"
 msgstr "Interrompi pre-generazione"
 
-# en-hash: d725036d492c380f06f4eb32f5704bc9
+# en-hash: 582ff616b727759a2208c65b27b0d309
+msgid "story_recurring_pill"
+msgstr "Ricorrente"
+
+# en-hash: 245c5455c755c0a810c1dfbc60da7c46
+msgid "story_toc_depth_1"
+msgstr "Livello 1 (Voci di primo livello)"
+
+# en-hash: 50054c30f83995c52e0fae4b515ea541
+msgid "story_toc_depth_2"
+msgstr "Livello 2 (Sotto Parti / Volumi)"
+
+# en-hash: 8f60a63315c55e659b1a2dd5064ceae8
+msgid "story_toc_depth_3"
+msgstr "Livello 3"
+
+# en-hash: fe76430c4349276410380e48e785f48f
+msgid "story_toc_depth_auto"
+msgstr "Rilevamento Automatico (Consigliato)"
+
+# en-hash: d5ab485b1eaa22b6fb5e355f48859545
+msgid "story_toc_depth_desc"
+msgstr "Seleziona il livello dell'Indice che rappresenta le singole storie:"
+
+# en-hash: d7c6deb856024d209d52d833b9f4c95d
 msgid "term_not_found"
 msgstr "Nessun termine trovato corrispondente a '%s'"
 
@@ -1740,6 +1916,18 @@ msgstr "Media"
 # en-hash: 2e507ae5d58861d457e684dfe05b9593
 msgid "unit_manual_scan_button"
 msgstr "Scansiona/Riscansiona"
+
+# en-hash: b3b24cfd3d8eba59942f1fe0a82d13d5
+msgid "unit_scan_cancelled"
+msgstr "Scansione delle unità annullata"
+
+# en-hash: c5021e0e3a163d2e9957e23b6f09619f
+msgid "unit_scan_running_menu"
+msgstr "Scansione in corso…"
+
+# en-hash: 617a73ce0c977a6adf8ef2de515180ab
+msgid "unit_scan_waiting_fetch"
+msgstr "La scansione delle unità inizierà al termine del recupero di X-Ray."
 
 # en-hash: b9f5c797ebbf55adccdd8539a65a0241
 msgid "unit_scan_written_disabled"
@@ -1917,10 +2105,6 @@ msgstr "Cosa c'è di nuovo:"
 msgid "updating_ai"
 msgstr "Aggiornamento di X-Ray..."
 
-# en-hash: 0d1b08c34858921bc7c662b228acb7ba
-msgid "val"
-msgstr "???"
-
 # en-hash: 1739e3ae6d734407aef8af879665b8ee
 msgid "validate_keys_title"
 msgstr "Stato e convalida delle chiavi API"
@@ -2037,9 +2221,17 @@ msgstr "BENVENUTO IN X-RAY"
 msgid "xray_disabled_label"
 msgstr "Disabilitato"
 
-# en-hash: 00d23a76e43b46dae9ec7aa9dcbebb32
-msgid "xray_enabled_label"
-msgstr "Abilitato"
+# en-hash: f985e0d7d99a942354d25b3ca82e2dbd
+msgid "xray_mode_about"
+msgstr "Controlla come X-Ray si integra con la selezione del testo durante la lettura:\n\n• [B]Pulsante nel menu:[/B] Aggiunge un pulsante 'X-Ray' ai menu del dizionario e di evidenziazione di KOReader.\n• [B]Popup automatico all'evidenziazione:[/B] Apre immediatamente X-Ray quando selezioni una parola o un nome con dati X-Ray, saltando il menu di evidenziazione. Se non ci sono dati, viene mostrato il menu normale. Usa il pulsante 'Menu Evidenziazione' all'interno del popup in qualsiasi momento per evidenziare o cercare la parola nel dizionario.\n• [B]Disabilitato:[/B] Nasconde i pulsanti di ricerca X-Ray nel testo."
+
+# en-hash: 9c80703132b544548dbcfcf70e216f38
+msgid "xray_mode_auto_popup_label"
+msgstr "Popup automatico all'evidenziazione"
+
+# en-hash: eeb0673b42314cc5bb1f98be372c9eda
+msgid "xray_mode_button_label"
+msgstr "Pulsante nel menu (Predefinito)"
 
 # en-hash: aa3045baed0aad489f96655b14b671ac
 msgid "xray_mode_desc"

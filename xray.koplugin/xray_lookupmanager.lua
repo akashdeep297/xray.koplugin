@@ -151,39 +151,19 @@ function LookupManager:getNormAliases(item)
         return nil
     end
 
-    local norm_list = item._norm_aliases
-    local needs_rebuild = not norm_list
-
-    if not needs_rebuild then
-        local valid_idx = 0
-        for _, alias in ipairs(item.aliases) do
-            if type(alias) == "string" and alias ~= "" then
-                local anorm = self:normalize(alias)
-                if anorm ~= "" then
-                    valid_idx = valid_idx + 1
-                    if norm_list[valid_idx] ~= anorm then
-                        needs_rebuild = true
-                        break
-                    end
-                end
-            end
-        end
-        if not needs_rebuild and valid_idx ~= #norm_list then
-            needs_rebuild = true
-        end
+    local raw_aliases = (self.plugin and self.plugin.getUnlockedAliases) and self.plugin:getUnlockedAliases(item) or item.aliases
+    if not raw_aliases or #raw_aliases == 0 then
+        return nil
     end
 
-    if needs_rebuild then
-        norm_list = {}
-        for _, alias in ipairs(item.aliases) do
-            if type(alias) == "string" and alias ~= "" then
-                local anorm = self:normalize(alias)
-                if anorm ~= "" then
-                    table.insert(norm_list, anorm)
-                end
+    local norm_list = {}
+    for _, alias in ipairs(raw_aliases) do
+        if type(alias) == "string" and alias ~= "" then
+            local anorm = self:normalize(alias)
+            if anorm ~= "" then
+                table.insert(norm_list, anorm)
             end
         end
-        item._norm_aliases = norm_list
     end
 
     return norm_list
@@ -207,9 +187,23 @@ function LookupManager:lookupAll(text)
     local seen = {}  -- tracks already-added items
     local final_results = {}
 
+    local function isItemLookupVisible(item)
+        if not item or not item.name then return false end
+        if self.plugin then
+            if self.plugin.isStoryAfterCurrent and self.plugin:isStoryAfterCurrent(item.story_id) then
+                return false
+            end
+            if self.plugin.isEntityVisibleAtCurrentPosition and not self.plugin:isEntityVisibleAtCurrentPosition(item) then
+                return false
+            end
+        end
+        return true
+    end
+
     local function addIfMatch(item, item_type)
         if not item or not item.name then return end
         if seen[item] then return end
+        if not isItemLookupVisible(item) then return end
 
         local norm = self:getNormName(item)
         if norm == "" then return end
@@ -293,7 +287,7 @@ function LookupManager:lookupAll(text)
         for _, cat in ipairs(categories) do
             if cat.list then
                 for _, item in ipairs(cat.list) do
-                    if item and item.name and not fallback_seen[item] and self:getNormName(item) ~= "" then
+                    if item and item.name and not fallback_seen[item] and isItemLookupVisible(item) and self:getNormName(item) ~= "" then
                         local words = itemWords(item)
                         local all_matched = #query_words > 0
                         for _, qw in ipairs(query_words) do
@@ -320,10 +314,11 @@ function LookupManager:lookupAll(text)
     end
 
     if #final_results > 0 then
-        table.sort(final_results, function(a, b) return a.score > b.score end)
-
         -- If we have direct match(es) (exact or alias exact), filter out partial/fuzzy matches
-        local best_score = final_results[1].score
+        local best_score = 0
+        for _, candidate in ipairs(final_results) do
+            if candidate.score > best_score then best_score = candidate.score end
+        end
         if best_score >= 95 then
             local filtered = {}
             for _, candidate in ipairs(final_results) do
@@ -333,9 +328,86 @@ function LookupManager:lookupAll(text)
             end
             final_results = filtered
         end
+
+        local is_anthology = self.plugin and self.plugin.isAnthologyMode and self.plugin:isAnthologyMode()
+        local cur_story = is_anthology and self.plugin.getCurrentStory and self.plugin:getCurrentStory() or nil
+
+        table.sort(final_results, function(a, b)
+            if is_anthology and cur_story then
+                local a_cur = self.plugin:isEntityInCurrentStory(a.item, cur_story)
+                local b_cur = self.plugin:isEntityInCurrentStory(b.item, cur_story)
+                if a_cur ~= b_cur then
+                    return a_cur
+                end
+            end
+            return a.score > b.score
+        end)
     end
 
     return final_results
+end
+
+-- Count whitespace-separated words
+local function _countWords(s)
+    if not s or s == "" then return 0 end
+    local n = 0
+    for _ in s:gmatch("%S+") do n = n + 1 end
+    return n
+end
+
+-- Check if candidate matches as a genuine entity target (rather than a long sentence highlight)
+function LookupManager:isAutoPopupTargetMatch(query, candidate)
+    if not candidate or not candidate.item then return false end
+    if candidate.score >= 95 then return true end
+    if candidate.item_type == "term" and candidate.score < LOW_CONFIDENCE_THRESHOLD then
+        return false
+    end
+
+    local norm_name = self:getNormName(candidate.item)
+    local norm_aliases = self:getNormAliases(candidate.item) or {}
+    local targets = {}
+    if norm_name and norm_name ~= "" then table.insert(targets, norm_name) end
+    for _, a in ipairs(norm_aliases) do
+        if a and a ~= "" then table.insert(targets, a) end
+    end
+
+    local query_is_unsegmented = _isUnsegmentedOrPrefixScript(query)
+    local query_words = _countWords(query)
+    local query_chars = _utf8CharLen(query)
+
+    for _, target in ipairs(targets) do
+        local target_is_unsegmented = _isUnsegmentedOrPrefixScript(target)
+        local target_chars = _utf8CharLen(target)
+        if query_is_unsegmented or target_is_unsegmented then
+            if query_chars <= target_chars + 3 then
+                return true
+            end
+        else
+            local target_words = _countWords(target)
+            if query_words <= target_words and query_chars <= target_chars + 3 then
+                return true
+            end
+        end
+    end
+    return false
+end
+
+-- Filter lookup results specifically for automatic highlight interception
+function LookupManager:lookupAutoPopup(text)
+    if not text or text == "" then return {} end
+    local query = self:normalize(text)
+    if #query < 2 then return {} end
+
+    local all = self:lookupAll(text)
+    if #all == 0 then return {} end
+
+    local valid = {}
+    for _, cand in ipairs(all) do
+        if self:isAutoPopupTargetMatch(query, cand) then
+            table.insert(valid, cand)
+        end
+    end
+    return valid
 end
 
 -- Convenience single-result wrapper used by callers that don't need disambiguation
@@ -361,7 +433,8 @@ function LookupManager:showResult(item, item_type, opts)
 end
 
 -- Handle the UI part of the lookup, with a disambiguation picker for multiple hits
-function LookupManager:handleLookup(text, pos0, pos1)
+function LookupManager:handleLookup(text, pos0, pos1, opts)
+    opts = opts or {}
     if type(text) == "table" then
         text = text.text or text.word or text.selection_text or ""
     end
@@ -379,22 +452,21 @@ function LookupManager:handleLookup(text, pos0, pos1)
         end
     end
 
-    local all = self:lookupAll(text)
+    local all = (opts.candidates and #opts.candidates > 0) and opts.candidates or self:lookupAll(text)
 
     if #all == 1 then
         -- Unambiguous — show directly
         local match = all[1]
+        local match_opts = {}
+        for k, v in pairs(opts) do match_opts[k] = v end
         if match.item_type == "term" and match.score < LOW_CONFIDENCE_THRESHOLD then
-            self:showResult(match.item, match.item_type, {
-                low_confidence = true,
-                original_text  = text,
-                pos0           = pos0,
-                pos1           = pos1,
-                score          = match.score,
-            })
-        else
-            self:showResult(match.item, match.item_type)
+            match_opts.low_confidence = true
+            match_opts.original_text  = text
+            match_opts.pos0           = pos0
+            match_opts.pos1           = pos1
+            match_opts.score          = match.score
         end
+        self:showResult(match.item, match.item_type, match_opts)
 
     elseif #all > 1 then
         -- Multiple candidates — let the user pick
@@ -405,6 +477,15 @@ function LookupManager:handleLookup(text, pos0, pos1)
 
         for _, candidate in ipairs(all) do
             local display_name = candidate.item.name or "???"
+            if self.plugin and self.plugin.isAnthologyMode and self.plugin:isAnthologyMode() then
+                local st_title = candidate.item.story_title
+                if not st_title and self.plugin.resolveEntityStory then
+                    st_title = select(2, self.plugin:resolveEntityStory(candidate.item))
+                end
+                if st_title and st_title ~= "" then
+                    display_name = string.format("%s (%s)", display_name, st_title)
+                end
+            end
             -- Capture loop vars for the closure
             local captured_item = candidate.item
             local captured_type = candidate.item_type
@@ -413,21 +494,29 @@ function LookupManager:handleLookup(text, pos0, pos1)
                     text = display_name,
                     callback = function()
                         UIManager:close(dialog)
-                        self:showResult(captured_item, captured_type)
+                        self:showResult(captured_item, captured_type, opts)
                     end,
                 }
             })
         end
 
-        -- Cancel row
-        table.insert(buttons, {
-            {
-                text = self.plugin.loc:t("close") or "Close",
+        local action_row = {}
+        if opts and opts.restore_menu_cb then
+            table.insert(action_row, {
+                text = self.plugin.loc:t("highlight_menu_btn") or "Highlight Menu",
                 callback = function()
                     UIManager:close(dialog)
+                    opts.restore_menu_cb()
                 end,
-            }
+            })
+        end
+        table.insert(action_row, {
+            text = self.plugin.loc:t("close") or "Close",
+            callback = function()
+                UIManager:close(dialog)
+            end,
         })
+        table.insert(buttons, action_row)
 
         dialog = ButtonDialog:new{
             title = prompt,

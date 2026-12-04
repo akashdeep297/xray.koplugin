@@ -7,6 +7,7 @@ local logger = require("logger")
 local plugin_path = ((...) or ""):match("(.-)[^%.]+$") or ""
 local utils = require(plugin_path .. "xray_utils")
 local SeriesManager = require(plugin_path .. "xray_seriesmanager")
+local conductor = require(plugin_path .. "xray_conductor")
 
 local function bookHasEntities(b, sm)
     if not b or type(b) ~= "table" then return false end
@@ -23,20 +24,7 @@ local function _truncateSafe(text, limit)
 end
 
 local function _getCurrentPage(plugin)
-    if not plugin or not plugin.ui then return 1 end
-    if plugin.ui.getCurrentPage then
-        local ok, p = pcall(function() return plugin.ui:getCurrentPage() end)
-        if ok and type(p) == "number" then return p end
-    end
-    if plugin.ui.paging and plugin.ui.paging.getCurrentPage then
-        local ok, p = pcall(function() return plugin.ui.paging:getCurrentPage() end)
-        if ok and type(p) == "number" then return p end
-    end
-    if plugin.ui.document and plugin.ui.document.getCurrentPage then
-        local ok, p = pcall(function() return plugin.ui.document:getCurrentPage() end)
-        if ok and type(p) == "number" then return p end
-    end
-    return 1
+    return utils:getCurrentPage(plugin)
 end
 
 local M = {}
@@ -58,6 +46,10 @@ function M:cancelActiveAIRequest(reason)
     if self.ai_helper and self.ai_helper._async_child_pid then
         self.ai_helper:cancelAsyncChild()
     end
+    if self._active_sequential_pid and self.ai_helper and self.ai_helper.cancelAsyncChild then
+        self.ai_helper:cancelAsyncChild(self._active_sequential_pid)
+        self._active_sequential_pid = nil
+    end
     self._active_ai_cancel = nil
     if self._active_ai_dialog then
         UIManager:close(self._active_ai_dialog)
@@ -69,9 +61,7 @@ function M:cancelActiveAIRequest(reason)
 end
 
 local function sanitizeMetadata(val)
-    if type(val) == "string" then return val
-    elseif type(val) == "table" then return table.concat(val, ", ")
-    else return "Unknown" end
+    return utils:sanitizeMetadata(val)
 end
 
 function M:fetchFromAI()
@@ -120,6 +110,7 @@ function M:fetchSingleWord(text, pos0, pos1)
 
     require("ui/network/manager"):runWhenOnline(function()
         if self.destroyed or not self.ui or not self.ui.document then return end
+        if self.applyLanguageLogic then pcall(function() self:applyLanguageLogic() end) end
 
         if self._active_ai_cancel or (self.ai_helper and self.ai_helper._async_child_pid) then
             self:cancelActiveAIRequest("Previous AI request replaced by single word lookup")
@@ -134,7 +125,7 @@ function M:fetchSingleWord(text, pos0, pos1)
                 local err_dlg
                 err_dlg = ButtonDialog:new{
                     modal = true,
-                    title = title,
+                    title = title .. "\n\n" .. text_msg,
                     text = text_msg,
                     buttons = {{{ text = self.loc:t("ok") or "OK", callback = function() if err_dlg then UIManager:close(err_dlg) end end }}}
                 }
@@ -291,7 +282,7 @@ function M:fetchSingleWord(text, pos0, pos1)
                 request_pid = pid
                 if not request_pid then
                     closeProgress()
-                    if self._active_ai_cancel == cancelLookup then self._active_ai_cancel = nil end
+                if self._active_ai_cancel == cancelLookup then self._active_ai_cancel = nil end
                     self:log("XRayPlugin: Failed to start async lookup: " .. tostring(err_msg or err_code))
                     local ButtonDialog = require("ui/widget/buttondialog")
                     local title, text_msg = utils:getFriendlyError(
@@ -299,7 +290,7 @@ function M:fetchSingleWord(text, pos0, pos1)
                     local err_dlg
                     err_dlg = ButtonDialog:new{
                         modal = true,
-                        title = title,
+                        title = title .. "\n\n" .. text_msg,
                         text = text_msg,
                         buttons = {{{ text = self.loc:t("ok") or "OK", callback = function() if err_dlg then UIManager:close(err_dlg) end end }}}
                     }
@@ -419,6 +410,13 @@ function M:_processSingleWordResult(result, text, book_text, current_page)
         end
 
         if target_list then
+            local is_anthology = self.isAnthologyMode and self:isAnthologyMode()
+            local current_story = is_anthology and self:getCurrentStory(current_page) or nil
+            if is_anthology and current_story then
+                item.story_id = item.story_id or current_story.story_id
+                item.story_title = item.story_title or current_story.story_title
+            end
+
             -- Resolve current chapter title for history tracking
             local chapter_title = nil
             if self.ui and self.ui.document and current_page then
@@ -440,9 +438,59 @@ function M:_processSingleWordResult(result, text, book_text, current_page)
             -- Check if already exists (case-insensitive)
             local found = false
             for _, existing in ipairs(target_list) do
-                if (existing.name or ""):lower() == (item.name or ""):lower() then
-                    -- Update description/role
-                    for k, v in pairs(item) do existing[k] = v end
+                local name_match = (existing.name or ""):lower() == (item.name or ""):lower()
+                local story_match = true
+                if is_anthology and current_story then
+                    local ex_st = existing.story_id or (self.resolveEntityStory and self:resolveEntityStory(existing))
+                    story_match = (ex_st == (item.story_id or current_story.story_id))
+                end
+                if name_match and story_match then
+                    local cur_chap = 1
+                    if self.getCurrentChapterIndex then
+                        cur_chap = self:getCurrentChapterIndex() or 1
+                    end
+                    local preserved_states = existing.states
+                    -- Update description/role while preserving states table if present
+                    for k, v in pairs(item) do
+                        if k ~= "states" or not preserved_states then
+                            existing[k] = v
+                        end
+                    end
+                    existing.states = preserved_states
+
+                    if existing.states and #existing.states > 0 then
+                        local has_unlocked = false
+                        for _, st in ipairs(existing.states) do
+                            local st_chap = st.chapter_index or 1
+                            local st_page = st.page_hint or 0
+                            if st_chap < cur_chap or (st_chap == cur_chap and st_page <= current_page) then
+                                has_unlocked = true
+                                break
+                            end
+                        end
+                        if not has_unlocked then
+                            local desc_k = item_type == "historical_figure" and "biography" or "description"
+                            local sw_desc = item[desc_k] or item.description or ""
+                            local new_st = {
+                                chapter_index = cur_chap,
+                                chapter_title = chapter_title or ("Chapter " .. tostring(cur_chap)),
+                                page_hint = current_page,
+                                chapter_pct = 0.0,
+                                ch_start_page = current_page,
+                                ch_end_page = current_page,
+                                role = item.role or existing.role or "Character",
+                                status = item.status or existing.status or "alive",
+                                description = sw_desc,
+                                evidence = "Lookup at page " .. tostring(current_page)
+                            }
+                            table.insert(existing.states, 1, new_st)
+                        end
+                    end
+                    if existing.visible_from and (existing.visible_from.chapter_index > cur_chap or (existing.visible_from.chapter_index == cur_chap and (existing.visible_from.page_hint or 0) > current_page)) then
+                        existing.visible_from.chapter_index = cur_chap
+                        existing.visible_from.page_hint = current_page
+                        existing.visible_from.chapter_pct = 0.0
+                    end
                     
                     -- Record history for single word lookup
                     local desc_key = item_type == "historical_figure" and "biography" or "description"
@@ -476,6 +524,17 @@ function M:_processSingleWordResult(result, text, book_text, current_page)
                 table.insert(target_list, item)
             end
             
+            target_list = self:deduplicateByName(target_list, "name")
+            if item_type == "character" then
+                self.characters = target_list
+            elseif item_type == "location" then
+                self.locations = target_list
+            elseif item_type == "historical_figure" then
+                self.historical_figures = target_list
+            elseif item_type == "term" then
+                self.terms = target_list
+            end
+
             -- Sort and save cache
             self:sortDataByFrequency(target_list, book_text, "name")
             if not self.cache_manager then self.cache_manager = require(plugin_path .. "xray_cachemanager"):new() end
@@ -497,6 +556,16 @@ function M:_processSingleWordResult(result, text, book_text, current_page)
             
             if doc_file then
                 self.cache_manager:asyncSaveCache(doc_file, updated)
+            end
+
+            -- Update entity underlines for the newly fetched entity if feature is enabled
+            local settings = self.ai_helper and self.ai_helper.settings or {}
+            if settings.entity_footnotes_enabled == true then
+                if self.addEntityToUnderlines then
+                    self:addEntityToUnderlines(item, item_type)
+                elseif self.scanBookForEntities then
+                    self:scanBookForEntities()
+                end
             end
         end
         
@@ -526,6 +595,10 @@ function M:continueWithFetch(reading_percent, is_update, last_fetch_page, is_sil
     if not doc_file then
         notifyComplete(false, "cancelled")
         return
+    end
+    if self.applyLanguageLogic then pcall(function() self:applyLanguageLogic() end) end
+    if self.ui.doc_settings and self.ui.doc_settings.flush then
+        pcall(function() self.ui.doc_settings:flush() end)
     end
 
     if is_silent then
@@ -567,15 +640,19 @@ function M:continueWithFetch(reading_percent, is_update, last_fetch_page, is_sil
         self.ai_helper = AIHelper
         self.ai_helper:init(self.path)
     end
+    if self.applyLanguageLogic then pcall(function() self:applyLanguageLogic() end) end
+
+    local is_anthology = self.isAnthologyMode and self:isAnthologyMode()
 
     -- Invalidate timeline if the current timeline length setting is greater than what was cached
     if not self.cache_manager then self.cache_manager = require(plugin_path .. "xray_cachemanager"):new() end
     local cached = self.book_data or self.cache_manager:loadCache(doc_file)
     if cached and cached.timeline and #cached.timeline > 0 then
         local s = self.ai_helper and self.ai_helper.settings or {}
-        local current_len = s.timeline_event_len or 80
-        local cached_len = cached.timeline_event_len or 80
-        if current_len > cached_len then
+        local current_len = s.timeline_event_len or 200
+        local cached_len = cached.timeline_event_len
+        local is_full_replacement = not is_update and not is_silent and not batch_end_page and not is_anthology
+        if is_full_replacement and cached_len and current_len > cached_len then
             self:log("XRayPlugin: timeline_event_len increased from " .. tostring(cached_len) .. " to " .. tostring(current_len) .. ". Regenerating timeline.")
             self.timeline = {}
             cached.timeline = {}
@@ -630,10 +707,11 @@ function M:continueWithFetch(reading_percent, is_update, last_fetch_page, is_sil
         local fetch_text = is_update
             and (self.loc:t("updating_ai", self.ai_provider or "AI") or "Updating X-Ray...")
             or  (self.loc:t("fetching_ai",  self.ai_provider or "AI") or "Fetching X-Ray...")
+        local wait_sub = title .. "\n\n" .. (self.loc:t("fetching_wait") or "This may take a moment.\nTap Cancel to stop.")
         wait_msg = ButtonDialog:new{
             modal = true,
-            title = fetch_text,
-            text  = title .. "\n\n" .. (self.loc:t("fetching_wait") or "This may take a moment.\nTap Cancel to stop."),
+            title = fetch_text .. "\n\n" .. wait_sub,
+            text  = wait_sub,
             tap_close_callback = function()
                 cancelActiveRequest("Fetch cancelled by user")
             end,
@@ -660,16 +738,36 @@ function M:continueWithFetch(reading_percent, is_update, last_fetch_page, is_sil
         if not self.chapter_analyzer then self.chapter_analyzer = require(plugin_path .. "xray_chapteranalyzer"):new() end
 
         local current_page = batch_end_page or self.ui:getCurrentPage()
+        if is_anthology == nil then
+            is_anthology = self.isAnthologyMode and self:isAnthologyMode()
+        end
+        local current_story = nil
+        if is_anthology then
+            current_story = self:getCurrentStory(current_page)
+        end
+
         local first_missing_page = last_fetch_page
+        if is_anthology and current_story then
+            local story_state = self.book_data and self.book_data.story_fetch_state and self.book_data.story_fetch_state[current_story.story_id]
+            if is_update then
+                first_missing_page = story_state and story_state.last_fetch_page and (story_state.last_fetch_page + 1) or current_story.start_page
+            else
+                first_missing_page = current_story.start_page
+            end
+        end
+
+        local is_repair_mode = false
         if is_update then
             local toc = utils:flattenTOC(self.ui.document:getToc())
             local candidate_chapters = {}
             for i = #toc, 1, -1 do
                 local entry = toc[i]
                 if entry.page and entry.page <= current_page then
-                    if not self:isNonNarrativeChapter(entry.title) then
-                        table.insert(candidate_chapters, entry)
-                        if #candidate_chapters >= 3 then break end
+                    if not is_anthology or not current_story or (entry.page >= current_story.start_page and entry.page <= (current_story.end_page or current_page)) then
+                        if not self:isNonNarrativeChapter(entry.title) then
+                            table.insert(candidate_chapters, entry)
+                            if #candidate_chapters >= 3 then break end
+                        end
                     end
                 end
             end
@@ -682,6 +780,7 @@ function M:continueWithFetch(reading_percent, is_update, last_fetch_page, is_sil
                     end
                 end
                 if not found then
+                    is_repair_mode = true
                     if not first_missing_page or entry.page < first_missing_page then
                         first_missing_page = entry.page
                         self:log("XRayPlugin: Repair mode active: recovering missing chapter '" .. tostring(entry.title) .. "' starting at page " .. tostring(entry.page))
@@ -692,15 +791,33 @@ function M:continueWithFetch(reading_percent, is_update, last_fetch_page, is_sil
 
         local end_page_analysis = current_page
         local spoiler_setting = self.ai_helper and self.ai_helper.settings and self.ai_helper.settings.spoiler_setting or "spoiler_free"
-        if spoiler_setting ~= "full_book" or batch_end_page then
-            end_page_analysis = self.chapter_analyzer:getEndPageForCurrentPage(self.ui, current_page)
+        if is_anthology and current_story then
+            if spoiler_setting == "full_book" then
+                end_page_analysis = self.chapter_analyzer:getEndPageForCurrentPage(self.ui, current_story.end_page)
+            elseif batch_end_page then
+                local raw_target = math.min(batch_end_page, current_story.end_page)
+                end_page_analysis = self.chapter_analyzer:getEndPageForCurrentPage(self.ui, raw_target)
+            else
+                local raw_target = math.min(current_page, current_story.end_page)
+                end_page_analysis = self.chapter_analyzer:getEndPageForCurrentPage(self.ui, raw_target)
+            end
+        elseif spoiler_setting ~= "full_book" or batch_end_page then
+            local raw_target = batch_end_page or current_page
+            end_page_analysis = self.chapter_analyzer:getEndPageForCurrentPage(self.ui, raw_target)
+        end
+
+        if is_repair_mode and first_missing_page then
+            local min_needed = self.chapter_analyzer:getEndPageForCurrentPage(self.ui, first_missing_page)
+            if not end_page_analysis or end_page_analysis < min_needed then
+                end_page_analysis = min_needed
+            end
         end
 
         -- A cached page can outlive pagination changes or be ahead of the
         -- reader's current position. In that case an incremental XPointer
         -- range would be empty/reversed; use the current chapter context.
         local stale_cached_position = false
-        if first_missing_page and first_missing_page >= end_page_analysis then
+        if not is_repair_mode and first_missing_page and first_missing_page >= end_page_analysis then
             if is_silent then
                 self:log("XRayPlugin: Silent fetch aborted - current page already covered (last_fetch_page="
                     .. tostring(first_missing_page) .. ", end_page=" .. tostring(end_page_analysis) .. ")")
@@ -722,7 +839,7 @@ function M:continueWithFetch(reading_percent, is_update, last_fetch_page, is_sil
             return
         end
 
-        local book_text = self.chapter_analyzer:getTextForAnalysis(self.ui, 20000, nil, end_page_analysis, first_missing_page)
+        local book_text = self.chapter_analyzer:getTextForAnalysis(self.ui, 20000, nil, end_page_analysis, first_missing_page, nil, current_story)
         local known_chapters = {}
         if is_update and self.timeline then
             for _, ev in ipairs(self.timeline) do
@@ -741,7 +858,7 @@ function M:continueWithFetch(reading_percent, is_update, last_fetch_page, is_sil
 
             local is_full_book = (reading_percent == 100 and not batch_end_page)
             local samples, chapter_titles = self.chapter_analyzer:getDetailedChapterSamples(
-                self.ui, 200, 150000, is_full_book, first_missing_page, known_chapters, current_page)
+                self.ui, 200, 150000, is_full_book, first_missing_page, known_chapters, current_page, current_story)
             local annots = self.chapter_analyzer:getAnnotationsForAnalysis(self.ui, current_page)
 
             if (not book_text or #book_text < 10) and not samples then
@@ -759,6 +876,33 @@ function M:continueWithFetch(reading_percent, is_update, last_fetch_page, is_sil
                 return
             end
 
+            local existing_chars = is_update and self.characters or nil
+            local existing_locs = is_update and self.locations or nil
+            local existing_hist = is_update and self.historical_figures or nil
+            if is_anthology and current_story then
+                if existing_chars then
+                    local f = {}
+                    for _, c in ipairs(existing_chars) do
+                        if self:isEntityInCurrentStory(c, current_story) then table.insert(f, c) end
+                    end
+                    existing_chars = f
+                end
+                if existing_locs then
+                    local f = {}
+                    for _, l in ipairs(existing_locs) do
+                        if self:isEntityInCurrentStory(l, current_story) then table.insert(f, l) end
+                    end
+                    existing_locs = f
+                end
+                if existing_hist then
+                    local f = {}
+                    for _, h in ipairs(existing_hist) do
+                        if self:isEntityInCurrentStory(h, current_story) then table.insert(f, h) end
+                    end
+                    existing_hist = f
+                end
+            end
+
             local context = {
                 reading_percent = reading_percent,
                 spoiler_free = reading_percent < 100,
@@ -768,10 +912,12 @@ function M:continueWithFetch(reading_percent, is_update, last_fetch_page, is_sil
                 chapter_titles = chapter_titles,
                 annotations = annots,
                 book_text = book_text,
-                existing_characters = is_update and self.characters or nil,
-                existing_locations = is_update and self.locations or nil,
-                existing_historical_figures = is_update and self.historical_figures or nil,
-                book_type = self.book_type,
+                existing_characters = existing_chars,
+                existing_locations = existing_locs,
+                existing_historical_figures = existing_hist,
+                book_type = is_anthology and "anthology" or self.book_type,
+                story_title = current_story and current_story.story_title or nil,
+                story_id = current_story and current_story.story_id or nil,
             }
 
             local req_params, err_code, err_msg = self.ai_helper:buildComprehensiveRequest(title, author, context)
@@ -788,7 +934,7 @@ function M:continueWithFetch(reading_percent, is_update, last_fetch_page, is_sil
                         local title, text = utils:getFriendlyError(err_code, err_msg, self.loc)
                         local err_box
                         err_box = ButtonDialog:new{
-                            title = title,
+                            title = title .. "\n\n" .. text,
                             text = text,
                             buttons = {{{ text = self.loc:t("ok") or "OK", callback = function() if err_box then UIManager:close(err_box) end end }}}
                         }
@@ -815,6 +961,10 @@ function M:continueWithFetch(reading_percent, is_update, last_fetch_page, is_sil
                     end
                 end
             end)
+
+            if not is_silent then
+                conductor.reclaimMemory("soft", "xray")
+            end
 
             result_file = settings_xray_dir .. "/bg_fetch_" .. tostring(os.time()) .. "_" .. tostring(fetch_generation) .. ".json"
             local started = self.ai_helper:makeRequestAsync(req_params, result_file)
@@ -853,7 +1003,7 @@ function M:continueWithFetch(reading_percent, is_update, last_fetch_page, is_sil
                             local err_box
                             err_box = ButtonDialog:new{
                                 modal = true,
-                                title = title,
+                                title = title .. "\n\n" .. text,
                                 text = text,
                                 buttons = {{{ text = self.loc:t("ok") or "OK", callback = function() if err_box then UIManager:close(err_box) end end }}}
                             }
@@ -871,7 +1021,7 @@ function M:continueWithFetch(reading_percent, is_update, last_fetch_page, is_sil
                         local err_box
                         err_box = ButtonDialog:new{
                             modal = true,
-                            title = title,
+                            title = title .. "\n\n" .. text,
                             text = text,
                             buttons = {{{ text = self.loc:t("ok") or "OK", callback = function() if err_box then UIManager:close(err_box) end end }}}
                         }
@@ -880,7 +1030,7 @@ function M:continueWithFetch(reading_percent, is_update, last_fetch_page, is_sil
                 else
                     if wait_msg then UIManager:close(wait_msg) end
                     finishActiveRequest()
-                    self:finalizeXRayData(data, title, author, book_text, is_update, is_silent, current_page)
+                    self:finalizeXRayData(data, title, author, book_text, is_update, is_silent, current_page, first_missing_page)
                     notifyComplete(true)
                 end
             end
@@ -889,11 +1039,271 @@ function M:continueWithFetch(reading_percent, is_update, last_fetch_page, is_sil
     end)
 end
 
+function M:updateEntityDescPreservingPrior(existing, new_desc, key)
+    if not existing then return nil end
+    if self.isExternalEntry and self:isExternalEntry(existing) then return nil end
+    if not new_desc or new_desc == "" then return nil end
+    local field = key or "description"
+    local exist_desc = existing[field] or existing.description or ""
+    if type(exist_desc) == "string" and exist_desc:find("%[From Book [%d%.]+%]") then
+        local prior_parts = {}
+        for sec in (exist_desc .. "\n\n"):gmatch("(.-)\n%s*\n+") do
+            local trimmed = sec:match("^%s*(.-)%s*$")
+            if trimmed and trimmed:find("^%[From Book [%d%.]+%]") then
+                table.insert(prior_parts, trimmed)
+            end
+        end
+        if #prior_parts > 0 then
+            local combined = SeriesManager.reorderSeriesDescription(new_desc .. "\n\n" .. table.concat(prior_parts, "\n\n"))
+            existing[field] = combined
+            if field ~= "description" then existing.description = combined end
+            return new_desc
+        end
+    end
+    existing[field] = new_desc
+    if field ~= "description" then existing.description = new_desc end
+    return new_desc
+end
 
-function M:finalizeXRayData(final_book_data, title, author, book_text, is_update, is_silent, current_page)
+function M:markSeriesSyncDirty(slug, index, title, author, doc_file, has_explicit_index)
+    if not slug or not index then return end
+    self._pending_series_sync = {
+        slug = slug,
+        index = index,
+        title = title,
+        author = author,
+        doc_file = doc_file,
+        has_explicit_index = has_explicit_index
+    }
+end
+
+function M:flushSeriesSync()
+    local pending = self._pending_series_sync
+    if not pending or not self.series_manager then return end
+    self._pending_series_sync = nil
+
+    local book_data = self.book_data
+    if not book_data and pending.doc_file and self.cache_manager then
+        book_data = self.cache_manager:loadCache(pending.doc_file)
+    end
+    if not book_data then return end
+
+    if pending.title and not (book_data.title or book_data.book_title) then
+        book_data.book_title = pending.title
+    end
+    if pending.author and not (book_data.author or book_data.book_author or book_data.authors) then
+        book_data.author = pending.author
+    end
+
+    pcall(function()
+        self.series_manager:syncBookToSeriesCache(
+            pending.slug,
+            pending.index,
+            book_data,
+            pending.doc_file,
+            pending.has_explicit_index
+        )
+        self:log("XRayPlugin: Flushed deferred series sync for " .. tostring(pending.slug))
+    end)
+end
+
+function M:populateBatchTemporalGates(final_book_data, current_page, window_start_page)
+    if not final_book_data or type(final_book_data) ~= "table" then return end
+    local cur_p = tonumber(current_page) or 1
+    local win_start = math.max(1, tonumber(window_start_page) or 1)
+    if win_start > cur_p then win_start = cur_p end
+
+    local doc = self.ui and self.ui.document
+    local first_narrative_page = 1
+    if doc and doc.getToc then
+        local ok_toc, raw_toc = pcall(doc.getToc, doc)
+        if ok_toc and raw_toc then
+            local flat = utils:flattenTOC(raw_toc)
+            for _, ch in ipairs(flat or {}) do
+                if ch.page and (not self.isNonNarrativeChapter or not self:isNonNarrativeChapter(ch.title or "")) then
+                    first_narrative_page = math.max(1, tonumber(ch.page) or 1)
+                    break
+                end
+            end
+        end
+    end
+
+    local stop_words = {
+        ["the"] = true, ["of"] = true, ["and"] = true, ["spirit"] = true, ["ghost"] = true,
+        ["present"] = true, ["past"] = true, ["future"] = true, ["man"] = true, ["woman"] = true,
+        ["mr"] = true, ["mrs"] = true, ["ms"] = true, ["miss"] = true, ["dr"] = true,
+        ["sir"] = true, ["lord"] = true, ["lady"] = true, ["master"] = true, ["king"] = true,
+    }
+
+    local term_to_entities = {}
+    local all_terms = {}
+    local seen_terms = {}
+    local entity_lists = {
+        { list = final_book_data.characters, is_term = false, desc_key = "description" },
+        { list = final_book_data.historical_figures, is_term = false, desc_key = "biography" },
+        { list = final_book_data.locations, is_term = false, desc_key = "description" },
+        { list = final_book_data.terms, is_term = true, desc_key = "definition" },
+    }
+
+    local function registerSearchTerm(t, entity)
+        if type(t) ~= "string" then return end
+        local clean = t:match("^%s*(.-)%s*$")
+        if #clean < 3 then return end
+        local low = clean:lower()
+        term_to_entities[low] = term_to_entities[low] or {}
+        table.insert(term_to_entities[low], entity)
+        if not seen_terms[clean] then
+            seen_terms[clean] = true
+            table.insert(all_terms, clean)
+        end
+    end
+
+    for _, grp in ipairs(entity_lists) do
+        for _, e in ipairs(grp.list or {}) do
+            if not e.visible_from then
+                if e.name and e.name ~= "" then
+                    registerSearchTerm(e.name, e)
+                end
+                if type(e.aliases) == "table" then
+                    for _, a in ipairs(e.aliases) do
+                        if type(a) == "string" then
+                            local clean_a = a:match("^%s*(.-)%s*$")
+                            local low_a = clean_a:lower()
+                            if #clean_a >= 3 and (clean_a:find("%s") or not stop_words[low_a]) then
+                                registerSearchTerm(clean_a, e)
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    local earliest_in_win = {}
+    local earliest_any = {}
+    if doc and type(doc.findAllText) == "function" and type(doc.getPageFromXPointer) == "function" and #all_terms > 0 then
+        table.sort(all_terms, function(a, b) return #a > #b end)
+        local chunks, cur_chunk, cur_len = {}, {}, 0
+        for _, t in ipairs(all_terms) do
+            local esc = t:gsub("([%^%$%.%*%+%?%(%)%[%]%{%}|\\])", "\\%1"):gsub("%s+", "\\s+")
+            if cur_len + #esc + 1 > 2200 and #cur_chunk > 0 then
+                table.insert(chunks, "\\b(?:" .. table.concat(cur_chunk, "|") .. ")\\b")
+                cur_chunk, cur_len = {}, 0
+            end
+            table.insert(cur_chunk, esc)
+            cur_len = cur_len + #esc + 1
+        end
+        if #cur_chunk > 0 then
+            table.insert(chunks, "\\b(?:" .. table.concat(cur_chunk, "|") .. ")\\b")
+        end
+
+        for _, pat in ipairs(chunks) do
+            local ok, hits = pcall(doc.findAllText, doc, pat, false, 0, 50000, true)
+            if ok and type(hits) == "table" then
+                for _, h in ipairs(hits) do
+                    local raw = h.matched_text or h.text
+                    local xp = h.start or h.start0
+                    if raw and xp then
+                        local ents = term_to_entities[raw:match("^%s*(.-)%s*$"):lower()]
+                        if ents then
+                            local ok_p, pg = pcall(doc.getPageFromXPointer, doc, xp)
+                            pg = ok_p and tonumber(pg) or nil
+                            if pg and pg >= first_narrative_page and pg <= cur_p then
+                                for _, e in ipairs(ents) do
+                                    if not earliest_any[e] or pg < earliest_any[e] then
+                                        earliest_any[e] = pg
+                                    end
+                                    if pg >= win_start and (not earliest_in_win[e] or pg < earliest_in_win[e]) then
+                                        earliest_in_win[e] = pg
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    local function buildGateForPage(p)
+        local ch_idx = (self.getCurrentChapterIndex and self:getCurrentChapterIndex(p)) or 1
+        local ch_start, ch_end = nil, nil
+        if self.getChapterPageBounds then
+            ch_start, ch_end = self:getChapterPageBounds(ch_idx)
+        end
+        local pct = 0.0
+        if ch_start and ch_end and ch_end > ch_start then
+            pct = math.max(0, math.min(1, math.floor(((p - ch_start) / (ch_end - ch_start)) * 10000 + 0.5) / 10000))
+        end
+        return {
+            chapter_index = ch_idx,
+            page_hint = p,
+            chapter_pct = pct,
+            ch_start_page = ch_start or p,
+            ch_end_page = ch_end or p,
+        }
+    end
+
+    for _, grp in ipairs(entity_lists) do
+        for _, e in ipairs(grp.list or {}) do
+            local first_p = earliest_in_win[e] or earliest_any[e] or win_start
+            local gate = buildGateForPage(first_p)
+            if not e.visible_from then
+                e.visible_from = {
+                    chapter_index = gate.chapter_index,
+                    page_hint = gate.page_hint,
+                    chapter_pct = gate.chapter_pct,
+                    ch_start_page = gate.ch_start_page,
+                    ch_end_page = gate.ch_end_page,
+                }
+            end
+            if not grp.is_term and (not e.states or #e.states == 0) then
+                local desc_val = e[grp.desc_key] or e.description or ""
+                if desc_val ~= "" then
+                    e.states = {
+                        {
+                            chapter_index = gate.chapter_index,
+                            chapter_title = "",
+                            page_hint = gate.page_hint,
+                            chapter_pct = gate.chapter_pct,
+                            ch_start_page = gate.ch_start_page,
+                            ch_end_page = gate.ch_end_page,
+                            role = e.role,
+                            status = e.status or "alive",
+                            description = desc_val,
+                            evidence = "First appearance",
+                        }
+                    }
+                end
+            end
+        end
+    end
+end
+
+function M:finalizeXRayData(final_book_data, title, author, book_text, is_update, is_silent, current_page, window_start_page)
     if self.destroyed or not self.ui or not self.ui.document then return end
     final_book_data.book_title = title
     final_book_data.author = author
+
+    local is_anthology = self.isAnthologyMode and self:isAnthologyMode()
+    local current_story = nil
+    if is_anthology then
+        current_story = self:getCurrentStory(current_page)
+        if current_story then
+            local function tagList(list)
+                if not list then return end
+                for _, item in ipairs(list) do
+                    if not item.story_id then item.story_id = current_story.story_id end
+                    if not item.story_title then item.story_title = current_story.story_title end
+                end
+            end
+            tagList(final_book_data.characters)
+            tagList(final_book_data.historical_figures)
+            tagList(final_book_data.locations)
+            tagList(final_book_data.terms)
+            tagList(final_book_data.timeline)
+        end
+    end
 
     -- Frequency Sorting
     final_book_data.characters = self:sortDataByFrequency(final_book_data.characters, book_text, "name")
@@ -950,6 +1360,8 @@ function M:finalizeXRayData(final_book_data, title, author, book_text, is_update
         end
     end
 
+    self:populateBatchTemporalGates(final_book_data, current_page, window_start_page)
+
     if is_update then
         -- Ensure tables exist before attempting to merge/insert
         self.characters = self.characters or {}
@@ -957,22 +1369,105 @@ function M:finalizeXRayData(final_book_data, title, author, book_text, is_update
         self.locations = self.locations or {}
         self.timeline = self.timeline or {}
 
+        local match_story = function(existing_item, new_item)
+            if not is_anthology or not current_story then return true end
+            local ex_st = existing_item.story_id or (self.resolveEntityStory and self:resolveEntityStory(existing_item))
+            local new_st = new_item.story_id or current_story.story_id
+            return ex_st == new_st
+        end
+
         -- Merge characters
+        local match_char = function(existing_char, new_char)
+            if not match_story(existing_char, new_char) then return false end
+            local ex_name = type(existing_char.name) == "string" and existing_char.name:lower() or ""
+            local new_name = type(new_char.name) == "string" and new_char.name:lower() or ""
+            if ex_name ~= "" and ex_name == new_name then return true end
+            if new_name ~= "" and existing_char.aliases and type(existing_char.aliases) == "table" then
+                for _, a in ipairs(existing_char.aliases) do
+                    if type(a) == "string" and a:lower() == new_name then return true end
+                end
+            end
+            if ex_name ~= "" and new_char.aliases and type(new_char.aliases) == "table" then
+                for _, a in ipairs(new_char.aliases) do
+                    if type(a) == "string" and a:lower() == ex_name then return true end
+                end
+            end
+            return false
+        end
+
         for _, new_char in ipairs(final_book_data.characters or {}) do
             local found = false
             for _, existing_char in ipairs(self.characters) do
-                if existing_char.name:lower() == new_char.name:lower() then
-                    existing_char.role = new_char.role
-                    -- Replace existing description with the AI's rewritten cohesive summary
+                if match_char(existing_char, new_char) then
+                    if self.adoptPriorEntity then self:adoptPriorEntity(existing_char) end
+                    existing_char.role = new_char.role or existing_char.role
+                    if new_char.aliases and type(new_char.aliases) == "table" then
+                        existing_char.aliases = existing_char.aliases or {}
+                        local seen_a = {}
+                        for _, a in ipairs(existing_char.aliases) do
+                            if type(a) == "string" then seen_a[a:lower()] = true end
+                        end
+                        for _, a in ipairs(new_char.aliases) do
+                            if type(a) == "string" and a ~= "" and not seen_a[a:lower()] then
+                                table.insert(existing_char.aliases, a)
+                                seen_a[a:lower()] = true
+                            end
+                        end
+                    end
+                    -- Update existing description while preserving prior series context
                     if new_char.description and new_char.description ~= "" then
-                        existing_char.description = new_char.description
+                        local clean_desc = self:updateEntityDescPreservingPrior(existing_char, new_char.description, "description")
                         
-                        -- Record history
+                        if not existing_char.visible_from and new_char.visible_from then
+                            existing_char.visible_from = new_char.visible_from
+                        end
+                        if existing_char.source_book and SeriesManager.hasPriorSection(existing_char.description) then
+                            -- The prior-book section covers earlier pages; a baseline state would show new text there
+                            existing_char.states = existing_char.states or {}
+                        elseif (not existing_char.states or #existing_char.states == 0) and existing_char.description and existing_char.description ~= "" then
+                            local b_page = (existing_char.visible_from and existing_char.visible_from.page_hint)
+                                or (existing_char.history and existing_char.history[1] and existing_char.history[1].page) or 1
+                            local b_chap = (existing_char.visible_from and existing_char.visible_from.chapter_index)
+                                or (self.getCurrentChapterIndex and self:getCurrentChapterIndex(b_page)) or 1
+                            existing_char.states = {
+                                {
+                                    chapter_index = b_chap,
+                                    chapter_title = "",
+                                    page_hint = b_page,
+                                    chapter_pct = (existing_char.visible_from and existing_char.visible_from.chapter_pct) or 0.0,
+                                    role = existing_char.role,
+                                    status = existing_char.status or "alive",
+                                    description = existing_char.description,
+                                    evidence = "Initial appearance",
+                                }
+                            }
+                        end
+                        if existing_char.states and current_page then
+                            local upd_chap = (self.getCurrentChapterIndex and self:getCurrentChapterIndex(current_page)) or 1
+                            local last_st = existing_char.states[#existing_char.states]
+                            local upd_desc = clean_desc or new_char.description
+                            if not last_st or (last_st.page_hint or 0) < current_page then
+                                table.insert(existing_char.states, {
+                                    chapter_index = upd_chap,
+                                    chapter_title = chapter_title or "",
+                                    page_hint = current_page,
+                                    chapter_pct = 0.0,
+                                    role = new_char.role or existing_char.role,
+                                    status = new_char.status or existing_char.status or "alive",
+                                    description = upd_desc,
+                                    evidence = "Incremental update",
+                                })
+                            elseif last_st and last_st.page_hint == current_page then
+                                last_st.description = upd_desc
+                            end
+                        end
+
+                        -- Record history with clean current-book description
                         existing_char.history = existing_char.history or {}
                         local dup = false
                         for _, entry in ipairs(existing_char.history) do
                             if entry.page == current_page then
-                                entry.description = new_char.description
+                                entry.description = clean_desc or new_char.description
                                 entry.chapter = chapter_title or entry.chapter
                                 dup = true
                                 break
@@ -982,7 +1477,7 @@ function M:finalizeXRayData(final_book_data, title, author, book_text, is_update
                             table.insert(existing_char.history, {
                                 page = current_page,
                                 chapter = chapter_title or "",
-                                description = new_char.description
+                                description = clean_desc or new_char.description
                             })
                         end
                     end
@@ -1017,7 +1512,10 @@ function M:finalizeXRayData(final_book_data, title, author, book_text, is_update
         for _, new_fig in ipairs(final_book_data.historical_figures or {}) do
             local found = false
             for _, existing_fig in ipairs(self.historical_figures or {}) do
-                if existing_fig.name:lower() == new_fig.name:lower() then
+                if type(existing_fig.name) == "string"
+                    and type(new_fig.name) == "string"
+                    and existing_fig.name:lower() == new_fig.name:lower()
+                    and match_story(existing_fig, new_fig) then
                     if new_fig.biography and new_fig.biography ~= "" then
                         existing_fig.biography = new_fig.biography
                         
@@ -1068,16 +1566,20 @@ function M:finalizeXRayData(final_book_data, title, author, book_text, is_update
         for _, new_loc in ipairs(final_book_data.locations or {}) do
             local found = false
             for _, existing_loc in ipairs(self.locations or {}) do
-                if existing_loc.name:lower() == new_loc.name:lower() then
+                if type(existing_loc.name) == "string"
+                    and type(new_loc.name) == "string"
+                    and existing_loc.name:lower() == new_loc.name:lower()
+                    and match_story(existing_loc, new_loc) then
+                    if self.adoptPriorEntity then self:adoptPriorEntity(existing_loc) end
                     if new_loc.description and new_loc.description ~= "" then
-                        existing_loc.description = new_loc.description
+                        local clean_desc = self:updateEntityDescPreservingPrior(existing_loc, new_loc.description, "description")
                         
                         -- Record history
                         existing_loc.history = existing_loc.history or {}
                         local dup = false
                         for _, entry in ipairs(existing_loc.history) do
                             if entry.page == current_page then
-                                entry.description = new_loc.description
+                                entry.description = clean_desc or new_loc.description
                                 entry.chapter = chapter_title or entry.chapter
                                 dup = true
                                 break
@@ -1087,7 +1589,7 @@ function M:finalizeXRayData(final_book_data, title, author, book_text, is_update
                             table.insert(existing_loc.history, {
                                 page = current_page,
                                 chapter = chapter_title or "",
-                                description = new_loc.description
+                                description = clean_desc or new_loc.description
                             })
                         end
                     end
@@ -1119,13 +1621,22 @@ function M:finalizeXRayData(final_book_data, title, author, book_text, is_update
         for _, new_term in ipairs(final_book_data.terms or {}) do
             local found = false
             for _, existing in ipairs(self.terms) do
-                if existing.name:lower() == new_term.name:lower() then
+                if type(existing.name) == "string"
+                    and type(new_term.name) == "string"
+                    and existing.name:lower() == new_term.name:lower()
+                    and match_story(existing, new_term) then
+                    if self.adoptPriorEntity then self:adoptPriorEntity(existing) end
                     if new_term.definition and new_term.definition ~= "" then
-                        existing.definition = new_term.definition
+                        self:updateEntityDescPreservingPrior(existing, new_term.definition, "definition")
                     end
-                    existing.expanded = new_term.expanded
-                    existing.aliases = new_term.aliases
+                    existing.expanded = new_term.expanded or existing.expanded
+                    existing.aliases = new_term.aliases or existing.aliases
                     existing._norm_aliases = nil
+                    if existing.source == "series_prior" then
+                        existing.is_series = true
+                        existing.from_series = true
+                        existing.source = nil
+                    end
                     found = true; break
                 end
             end
@@ -1163,7 +1674,7 @@ function M:finalizeXRayData(final_book_data, title, author, book_text, is_update
             local new_norm = self:normalizeChapterName(new_event.chapter or "")
             for _, existing_event in ipairs(current_timeline) do
                 local exist_norm = self:normalizeChapterName(existing_event.chapter or "")
-                if new_norm == exist_norm then
+                if new_norm == exist_norm and match_story(existing_event, new_event) then
                     if new_event.page and existing_event.page and
                        tonumber(new_event.page) == tonumber(existing_event.page) then
                         existing_event.event = new_event.event or existing_event.event
@@ -1185,64 +1696,117 @@ function M:finalizeXRayData(final_book_data, title, author, book_text, is_update
         for _, ev in ipairs(prior_timeline) do table.insert(self.timeline, ev) end
         self:sortTimelineByTOC(self.timeline)
     else
-        self.characters = final_book_data.characters
-        for _, char in ipairs(self.characters or {}) do
-            if char.description and char.description ~= "" then
-                char.history = char.history or {
-                    {
-                        page = current_page,
-                        chapter = chapter_title or "",
-                        description = char.description
-                    }
-                }
+        if is_anthology and current_story then
+            local function mergeNonUpdateList(existing_list, new_list, desc_field)
+                local kept = {}
+                for _, item in ipairs(existing_list or {}) do
+                    if not self:isEntityInCurrentStory(item, current_story) then
+                        table.insert(kept, item)
+                    end
+                end
+                for _, item in ipairs(new_list or {}) do
+                    if desc_field and item[desc_field] and item[desc_field] ~= "" then
+                        item.history = item.history or {
+                            {
+                                page = current_page,
+                                chapter = chapter_title or "",
+                                [desc_field] = item[desc_field],
+                            }
+                        }
+                    end
+                    table.insert(kept, item)
+                end
+                return kept
             end
-        end
-        self.historical_figures = final_book_data.historical_figures
-        for _, fig in ipairs(self.historical_figures or {}) do
-            if fig.biography and fig.biography ~= "" then
-                fig.history = fig.history or {
-                    {
-                        page = current_page,
-                        chapter = chapter_title or "",
-                        biography = fig.biography
-                    }
-                }
-            end
-        end
-        self.locations = final_book_data.locations
-        for _, loc in ipairs(self.locations or {}) do
-            if loc.description and loc.description ~= "" then
-                loc.history = loc.history or {
-                    {
-                        page = current_page,
-                        chapter = chapter_title or "",
-                        description = loc.description
-                    }
-                }
-            end
-        end
-        self.terms = final_book_data.terms or {}
-        self.book_type = final_book_data.book_type
 
-        -- Preserve series_prior items when non-merge update/fetch overwrites current timeline
-        local prior_timeline = {}
-        for _, ev in ipairs(self.timeline or {}) do
-            if ev.source == "series_prior" then
-                table.insert(prior_timeline, ev)
+            self.characters = mergeNonUpdateList(self.characters, final_book_data.characters, "description")
+            self.historical_figures = mergeNonUpdateList(self.historical_figures, final_book_data.historical_figures, "biography")
+            self.locations = mergeNonUpdateList(self.locations, final_book_data.locations, "description")
+            self.terms = mergeNonUpdateList(self.terms, final_book_data.terms or {}, nil)
+
+            local prior_timeline = {}
+            local kept_timeline = {}
+            for _, ev in ipairs(self.timeline or {}) do
+                if ev.source == "series_prior" then
+                    table.insert(prior_timeline, ev)
+                elseif not self:isEntityInCurrentStory(ev, current_story) then
+                    table.insert(kept_timeline, ev)
+                end
             end
-        end
 
-        local current_timeline = final_book_data.timeline or {}
-        local toc = self.ui and self.ui.document and self.ui.document.getToc and self.ui.document:getToc() or {}
-        self:assignTimelinePages(current_timeline, toc, true)
-        if self.filterOrphanTimelineEvents then
-            current_timeline = self:filterOrphanTimelineEvents(current_timeline, toc)
-        end
+            local current_timeline = final_book_data.timeline or {}
+            local toc = self.ui and self.ui.document and self.ui.document.getToc and self.ui.document:getToc() or {}
+            self:assignTimelinePages(current_timeline, toc, true)
+            if self.filterOrphanTimelineEvents then
+                current_timeline = self:filterOrphanTimelineEvents(current_timeline, toc)
+            end
 
-        self.timeline = {}
-        for _, ev in ipairs(current_timeline) do table.insert(self.timeline, ev) end
-        for _, ev in ipairs(prior_timeline) do table.insert(self.timeline, ev) end
-        self:sortTimelineByTOC(self.timeline)
+            self.timeline = {}
+            for _, ev in ipairs(kept_timeline) do table.insert(self.timeline, ev) end
+            for _, ev in ipairs(current_timeline) do table.insert(self.timeline, ev) end
+            for _, ev in ipairs(prior_timeline) do table.insert(self.timeline, ev) end
+            self:sortTimelineByTOC(self.timeline)
+            self.book_type = "anthology"
+        else
+            self.characters = final_book_data.characters
+            for _, char in ipairs(self.characters or {}) do
+                if char.description and char.description ~= "" then
+                    char.history = char.history or {
+                        {
+                            page = current_page,
+                            chapter = chapter_title or "",
+                            description = char.description
+                        }
+                    }
+                end
+            end
+            self.historical_figures = final_book_data.historical_figures
+            for _, fig in ipairs(self.historical_figures or {}) do
+                if fig.biography and fig.biography ~= "" then
+                    fig.history = fig.history or {
+                        {
+                            page = current_page,
+                            chapter = chapter_title or "",
+                            biography = fig.biography
+                        }
+                    }
+                end
+            end
+            self.locations = final_book_data.locations
+            for _, loc in ipairs(self.locations or {}) do
+                if loc.description and loc.description ~= "" then
+                    loc.history = loc.history or {
+                        {
+                            page = current_page,
+                            chapter = chapter_title or "",
+                            description = loc.description
+                        }
+                    }
+                end
+            end
+            self.terms = final_book_data.terms or {}
+            self.book_type = final_book_data.book_type
+
+            -- Preserve series_prior items when non-merge update/fetch overwrites current timeline
+            local prior_timeline = {}
+            for _, ev in ipairs(self.timeline or {}) do
+                if ev.source == "series_prior" then
+                    table.insert(prior_timeline, ev)
+                end
+            end
+
+            local current_timeline = final_book_data.timeline or {}
+            local toc = self.ui and self.ui.document and self.ui.document.getToc and self.ui.document:getToc() or {}
+            self:assignTimelinePages(current_timeline, toc, true)
+            if self.filterOrphanTimelineEvents then
+                current_timeline = self:filterOrphanTimelineEvents(current_timeline, toc)
+            end
+
+            self.timeline = {}
+            for _, ev in ipairs(current_timeline) do table.insert(self.timeline, ev) end
+            for _, ev in ipairs(prior_timeline) do table.insert(self.timeline, ev) end
+            self:sortTimelineByTOC(self.timeline)
+        end
     end
 
     -- If we don't have author info in memory, check if the cache already has it
@@ -1268,6 +1832,7 @@ function M:finalizeXRayData(final_book_data, title, author, book_text, is_update
     updated_data.terms = self.terms
     updated_data.book_type = self.book_type or updated_data.book_type
     updated_data.timeline = self.timeline
+    updated_data.chapters_fetched = self.chapters_fetched or updated_data.chapters_fetched
     updated_data.author_info = self.author_info or updated_data.author_info
     updated_data.images = (self.images and #self.images > 0 and self.images) or updated_data.images or (self.book_data and self.book_data.images)
     updated_data.last_fetch_page = current_page
@@ -1280,15 +1845,25 @@ function M:finalizeXRayData(final_book_data, title, author, book_text, is_update
     end
     
     local s = self.ai_helper and self.ai_helper.settings or {}
-    updated_data.timeline_event_len = s.timeline_event_len or 80
+    updated_data.timeline_event_len = s.timeline_event_len or 200
+
+    if is_anthology and current_story then
+        updated_data.story_fetch_state = updated_data.story_fetch_state or {}
+        local s_state = updated_data.story_fetch_state[current_story.story_id] or {
+            story_id = current_story.story_id,
+            story_title = current_story.story_title,
+        }
+        s_state.story_id = current_story.story_id
+        s_state.story_title = current_story.story_title
+        s_state.last_fetch_page = current_page
+        s_state.terms_fetched = true
+        updated_data.story_fetch_state[current_story.story_id] = s_state
+    end
 
     self.book_data = updated_data
-
-    if not self.cache_manager then self.cache_manager = require(plugin_path .. "xray_cachemanager"):new() end
     local doc_file = (self.ui and self.ui.document) and self.ui.document.file
-    local cache_saved = doc_file and self.cache_manager:asyncSaveCache(doc_file, updated_data)
 
-    -- If book is part of a series, update this book's entry in SeriesCache
+    -- If book is part of a series, update series metadata and handle initial series context merge if needed
     if self.series_manager and (updated_data.series_slug or (self.ui and self.ui.document)) then
         pcall(function()
             local props = self.ui and self.ui.document and self.ui.document:getProps() or {}
@@ -1306,37 +1881,59 @@ function M:finalizeXRayData(final_book_data, title, author, book_text, is_update
                     updated_data.series_slug = slug
                 end
 
-                self.series_manager:syncBookToSeriesCache(slug, index, {
-                    title = title,
-                    author = author,
-                    characters = self.characters,
-                    locations = self.locations,
-                    terms = self.terms,
-                    timeline = self.timeline,
-                }, doc_file, series_info.has_explicit_index)
+                -- Defer writing current book into the series file until close/suspend
+                self:markSeriesSyncDirty(slug, index, title, author, doc_file, series_info.has_explicit_index)
 
-                local cache_data = self.series_manager:loadSeriesCache(slug)
+                -- Check if series context needs to be loaded/merged
                 local s_setting = self.ai_helper and self.ai_helper.settings and self.ai_helper.settings.series_context_enabled
-                if s_setting ~= false and index > 1 and cache_data and cache_data.books then
-                    local all_priors_cached = true
-                    local prior_indices = self.series_manager.getExpectedPriorIndices
-                        and self.series_manager:getExpectedPriorIndices(series_info, cache_data.books, doc_file)
-                        or SeriesManager.wholeIndicesBefore(index)
-                    for _, p_idx in ipairs(prior_indices) do
-                        local b = cache_data.books[p_idx]
-                        if not bookHasEntities(b, self.series_manager) then
-                            all_priors_cached = false
-                            break
+                local already_loaded = (self.series_context_loaded or updated_data.series_context_loaded)
+                if is_update and already_loaded then
+                    -- Normal background update: series context is already merged into this book's cache.
+                    -- Skip reading the series file, scanning folders, and re-merging.
+                    self.series_context_loaded = true
+                    updated_data.series_context_loaded = true
+                elseif s_setting ~= false and index > 1 then
+                    -- Initial fetch or full non-update overwrite: check if all prior books are cached in SeriesCache
+                    local cache_data = self.series_manager:loadSeriesCache(slug)
+                    if cache_data and cache_data.books then
+                        local all_priors_cached = true
+                        local whole_priors = SeriesManager.wholeIndicesBefore(index)
+                        for _, p_idx in ipairs(whole_priors) do
+                            local b = cache_data.books[p_idx]
+                            if not bookHasEntities(b, self.series_manager) then
+                                all_priors_cached = false
+                                break
+                            end
                         end
-                    end
-                    if all_priors_cached then
-                        self:log("XRayPlugin: Series: Post-fetch auto-restoring cached series context for " .. tostring(slug))
-                        self:mergeSeriesContext(cache_data, series_info)
+                        if all_priors_cached then
+                            local prior_indices = self.series_manager.getExpectedPriorIndices
+                                and self.series_manager:getExpectedPriorIndices(series_info, cache_data.books, doc_file)
+                                or whole_priors
+                            for _, p_idx in ipairs(prior_indices) do
+                                local b = cache_data.books[p_idx]
+                                if not bookHasEntities(b, self.series_manager) then
+                                    all_priors_cached = false
+                                    break
+                                end
+                            end
+                            if all_priors_cached then
+                                self:log("XRayPlugin: Series: Post-fetch auto-restoring cached series context for " .. tostring(slug))
+                                self:mergeSeriesContext(cache_data, series_info, book_text, true)
+                                updated_data.characters = self.characters
+                                updated_data.locations = self.locations
+                                updated_data.terms = self.terms
+                                updated_data.timeline = self.timeline
+                                updated_data.series_context_loaded = self.series_context_loaded
+                            end
+                        end
                     end
                 end
             end
         end)
     end
+
+    if not self.cache_manager then self.cache_manager = require(plugin_path .. "xray_cachemanager"):new() end
+    local cache_saved = doc_file and self.cache_manager:asyncSaveCache(doc_file, updated_data)
 
     UIManager:scheduleIn(1, function()
         if self.destroyed or not self.ui or not self.ui.document then return end
@@ -1349,7 +1946,7 @@ function M:finalizeXRayData(final_book_data, title, author, book_text, is_update
         end
         local spoiler_setting = self.ai_helper and self.ai_helper.settings and self.ai_helper.settings.spoiler_setting or "spoiler_free"
         if spoiler_setting == "full_book" then reading_percent = 100 end
-        self:runPostFetchDuplicateCheck(title, author, reading_percent, is_silent)
+        self:runPostFetchDuplicateCheck(title, author, reading_percent, is_silent, book_text)
     end)
 
     if is_silent then
@@ -1378,9 +1975,17 @@ function M:finalizeXRayData(final_book_data, title, author, book_text, is_update
         UIManager:show(success_dialog)
     end
 
+    if self.scanBookForEntities and self.ai_helper and self.ai_helper.settings and self.ai_helper.settings.entity_footnotes_enabled == true then
+        UIManager:scheduleIn(2, function()
+            if not self.destroyed and self.scanBookForEntities then
+                self:scanBookForEntities()
+            end
+        end)
+    end
+
 end
 
-function M:runPostFetchDuplicateCheck(title, author, reading_percent, is_silent)
+function M:runPostFetchDuplicateCheck(title, author, reading_percent, is_silent, book_text)
     if self.destroyed then return end
     if not self.ui or not self.ui.document or not self.ui.getCurrentPage then
         self:log("XRayPlugin: Skipping duplicate check because the reader document is unavailable")
@@ -1390,7 +1995,7 @@ function M:runPostFetchDuplicateCheck(title, author, reading_percent, is_silent)
         self:log("XRayPlugin: Deferring duplicate check because unit scan is in progress")
         UIManager:scheduleIn(5, function()
             if self.destroyed or not self.ui or not self.ui.document then return end
-            self:runPostFetchDuplicateCheck(title, author, reading_percent, is_silent)
+            self:runPostFetchDuplicateCheck(title, author, reading_percent, is_silent, book_text)
         end)
         return
     end
@@ -1400,105 +2005,153 @@ function M:runPostFetchDuplicateCheck(title, author, reading_percent, is_silent)
     local DataStorage = require("datastorage")
     local settings_xray_dir = DataStorage:getSettingsDir() .. "/xray"
 
+    local is_anthology = self.isAnthologyMode and self:isAnthologyMode()
+    local current_story = nil
+    if is_anthology then
+        current_story = self:getCurrentStory(self.ui:getCurrentPage())
+    end
+
     -- Gather a small book text anchor for the spoiler guard.
     -- This is done once here and shared across both list checks.
-    if not self.chapter_analyzer then
-        self.chapter_analyzer = require(plugin_path .. "xray_chapteranalyzer"):new()
+    local dup_book_text
+    if book_text and #book_text > 0 then
+        dup_book_text = book_text:sub(-15000)
+    else
+        if not self.chapter_analyzer then
+            self.chapter_analyzer = require(plugin_path .. "xray_chapteranalyzer"):new()
+        end
+        dup_book_text = self.chapter_analyzer:getTextForAnalysis(
+            self.ui, 15000, nil, self.ui:getCurrentPage(), nil, nil, current_story)
     end
-    local dup_book_text = self.chapter_analyzer:getTextForAnalysis(
-        self.ui, 15000, nil, self.ui:getCurrentPage())
+
+    local target_characters = self.characters or {}
+    local target_locations = self.locations or {}
+    if is_anthology then
+        if self.buildDuplicateCandidates then
+            target_characters = self:buildDuplicateCandidates(target_characters, current_story)
+            target_locations = self:buildDuplicateCandidates(target_locations, current_story)
+        elseif current_story then
+            local c_filt = {}
+            for _, c in ipairs(target_characters) do
+                if self:isEntityInCurrentStory(c, current_story) then table.insert(c_filt, c) end
+            end
+            target_characters = c_filt
+
+            local l_filt = {}
+            for _, l in ipairs(target_locations) do
+                if self:isEntityInCurrentStory(l, current_story) then table.insert(l_filt, l) end
+            end
+            target_locations = l_filt
+        end
+    end
+
+    local scope_story_id = current_story and current_story.story_id or nil
 
     -- Run checks for characters and locations in sequence using async subprocesses
+    local doc = self.ui and self.ui.document
     local function checkListAsync(list, list_name, entity_label, on_done)
         if not list or #list < 2 then on_done(nil); return end
-        
-        local unique_id = tostring(os.time()) .. "_" .. tostring(math.random(1000, 9999))
-        local result_file = settings_xray_dir .. "/dupe_res_" .. list_name .. "_" .. unique_id .. ".json"
-        
-        self:log("XRayPlugin: Starting async duplicate check for " .. list_name)
-        local pid = self.ai_helper:findDuplicatesAsync(title, author, list, entity_label, reading_percent, result_file, dup_book_text)
-        if not pid then
-            self:log("XRayPlugin: Failed to start async duplicate check for " .. list_name)
-            on_done(nil)
-            return
-        end
-        
-        local poll_count = 0
-        local max_polls = 150 -- 5 minutes at 2s intervals
-        local function poll()
-            if self.destroyed or not self.ui or not self.ui.document then
-                pcall(function() os.remove(result_file) end)
+
+        local function runCheck(slot_done)
+            if self.destroyed or not self.ui or self.ui.document ~= doc then
+                slot_done()
                 return
             end
-            poll_count = poll_count + 1
-            local data, p_err_code, p_err_msg = self.ai_helper:checkAsyncResult(result_file, pid)
-            if data == nil then
-                if poll_count < max_polls then
-                    UIManager:scheduleIn(2, poll)
-                else
-                    self:log("XRayPlugin: Async duplicate check for " .. list_name .. " timed out")
-                    pcall(function() os.remove(result_file) end)
-                    on_done(nil)
-                end
-            elseif data == false then
-                self:log("XRayPlugin: Async duplicate check for " .. list_name .. " failed: " .. tostring(p_err_msg))
+            local unique_id = tostring(os.time()) .. "_" .. tostring(math.random(1000, 9999))
+            local result_file = settings_xray_dir .. "/dupe_res_" .. list_name .. "_" .. unique_id .. ".json"
+
+            self:log("XRayPlugin: Starting async duplicate check for " .. list_name)
+            local pid = self.ai_helper:findDuplicatesAsync(title, author, list, entity_label, reading_percent, result_file, dup_book_text, scope_story_id)
+            if not pid then
+                self:log("XRayPlugin: Failed to start async duplicate check for " .. list_name)
+                slot_done()
                 on_done(nil)
-            else
-                self:log("XRayPlugin: Async duplicate check for " .. list_name .. " succeeded")
-                local pairs_found = data.duplicate_pairs or data.DuplicatePairs
-                on_done(pairs_found)
+                return
             end
+
+            local poll_count = 0
+            local max_polls = 150 -- 5 minutes at 2s intervals
+            local function poll()
+                if self.destroyed or not self.ui or not self.ui.document then
+                    pcall(function() os.remove(result_file) end)
+                    if pid and self.ai_helper and self.ai_helper.cancelAsyncChild then
+                        self.ai_helper:cancelAsyncChild(pid)
+                    end
+                    slot_done()
+                    return
+                end
+                poll_count = poll_count + 1
+                local data, p_err_code, p_err_msg = self.ai_helper:checkAsyncResult(result_file, pid)
+                if data == nil then
+                    if poll_count < max_polls then
+                        UIManager:scheduleIn(2, poll)
+                    else
+                        self:log("XRayPlugin: Async duplicate check for " .. list_name .. " timed out")
+                        pcall(function() os.remove(result_file) end)
+                        if pid and self.ai_helper and self.ai_helper.cancelAsyncChild then
+                            self.ai_helper:cancelAsyncChild(pid)
+                        end
+                        slot_done()
+                        on_done(nil)
+                    end
+                elseif data == false then
+                    self:log("XRayPlugin: Async duplicate check for " .. list_name .. " failed: " .. tostring(p_err_msg))
+                    slot_done()
+                    on_done(nil)
+                else
+                    self:log("XRayPlugin: Async duplicate check for " .. list_name .. " succeeded")
+                    local pairs_found = data.duplicate_pairs or data.DuplicatePairs
+                    slot_done()
+                    on_done(pairs_found)
+                end
+            end
+            UIManager:scheduleIn(2, poll)
         end
-        UIManager:scheduleIn(2, poll)
+
+        if is_silent then
+            conductor.runSlot(self, {
+                task = "post_fetch_dup_check_" .. tostring(list_name),
+                priority = "idle_bg",
+                dedupe_key = "xray:post_fetch_dup_check_" .. tostring(list_name),
+                subprocess = true,
+                document = doc,
+                run = runCheck,
+                on_rejected = function()
+                    on_done(nil)
+                end,
+            })
+        else
+            runCheck(function() end)
+        end
     end
 
-    checkListAsync(self.characters, "characters",
+    checkListAsync(target_characters, "characters",
         self.loc:t("entity_label_characters") or "characters",
         function(char_pairs)
-            checkListAsync(self.locations, "locations",
+            checkListAsync(target_locations, "locations",
                 self.loc:t("entity_label_locations") or "locations",
                 function(loc_pairs)
-                    local rejected_pairs = self.book_data and self.book_data.rejected_merge_pairs or {}
-                    
-                    local function filterRejected(pairs)
-                        if not pairs then return nil end
-                        local filtered = {}
-                        for _, pair in ipairs(pairs) do
-                            if pair.primary and pair.secondary then
-                                local p_name = pair.primary:lower()
-                                local s_name = pair.secondary:lower()
-                                local key = p_name < s_name and (p_name .. "|" .. s_name) or (s_name .. "|" .. p_name)
-                                if not rejected_pairs[key] then
-                                    table.insert(filtered, pair)
-                                end
-                            end
-                        end
-                        return filtered
-                    end
-
-                    char_pairs = filterRejected(char_pairs)
-                    loc_pairs = filterRejected(loc_pairs)
-
                     local has_chars = char_pairs and #char_pairs > 0
                     local has_locs  = loc_pairs  and #loc_pairs  > 0
 
                     if not has_chars and not has_locs then return end
 
-                    if is_silent then
-                        self.pending_duplicate_review = {
-                            characters = has_chars and char_pairs or nil,
-                            locations  = has_locs and loc_pairs or nil,
-                        }
-                        self:log("XRayPlugin: Stored " .. tostring(has_chars and #char_pairs or 0) .. " char and " .. tostring(has_locs and #loc_pairs or 0) .. " loc duplicate pairs for later review")
-                    else
+                    self.pending_duplicate_review = {
+                        story_id   = scope_story_id,
+                        characters = has_chars and char_pairs or nil,
+                        locations  = has_locs and loc_pairs or nil,
+                    }
+                    self:log("XRayPlugin: Stored " .. tostring(has_chars and #char_pairs or 0) .. " char and " .. tostring(has_locs and #loc_pairs or 0) .. " loc duplicate pairs for review (scope: " .. tostring(scope_story_id) .. ")")
+
+                    if not is_silent then
                         UIManager:scheduleIn(0.5, function()
                             if self.destroyed or not self.ui or not self.ui.document then return end
                             if has_chars then
-                                self:showAIFindDuplicatesFlow(self.characters, "characters",
-                                    self.loc:t("entity_label_characters") or "characters")
+                                self.pending_duplicate_review.characters = nil
+                                self:walkDuplicatePairs(self.characters, "characters", char_pairs)
                             elseif has_locs then
-                                self:showAIFindDuplicatesFlow(self.locations, "locations",
-                                    self.loc:t("entity_label_locations") or "locations")
+                                self.pending_duplicate_review.locations = nil
+                                self:walkDuplicatePairs(self.locations, "locations", loc_pairs)
                             end
                         end)
                     end
@@ -1607,6 +2260,9 @@ function M:fetchMoreEntities(entity_type)
             
             -- EVEN SAMPLING: Divide the readable range into equal segments
             local current_page = self.ui:getCurrentPage()
+            local is_anthology = self.isAnthologyMode and self:isAnthologyMode()
+            local current_story = is_anthology and self:getCurrentStory(current_page) or nil
+
             local pages_per_sample = 20
             local chars_per_sample = 10000
             local num_samples = 6
@@ -1619,25 +2275,31 @@ function M:fetchMoreEntities(entity_type)
             self:log("XRayPlugin: More " .. entity_type .. " call #" .. call_num .. " (offset: " .. offset .. " pages)")
             
             -- Divide readable range into equal segments
-            local readable_pages = math.max(1, current_page)
+            local readable_start = 1
+            local readable_end = math.max(1, current_page)
+            if current_story then
+                readable_start = current_story.start_page or 1
+                readable_end = math.min(current_page, current_story.end_page or current_page)
+            end
+            local readable_pages = math.max(1, readable_end - readable_start + 1)
             local segment_size = math.floor(readable_pages / num_samples)
             if segment_size < pages_per_sample then segment_size = pages_per_sample end
             
             local text_parts = {}
             for i = 0, num_samples - 1 do
-                local segment_start = i * segment_size
-                local sample_start = math.min(segment_start + offset, readable_pages - pages_per_sample)
-                sample_start = math.max(1, sample_start)
+                local segment_start = readable_start + (i * segment_size)
+                local sample_start = math.min(segment_start + offset, readable_end - pages_per_sample)
+                sample_start = math.max(readable_start, sample_start)
                 
                 -- Wrap around within the segment if the offset pushes past the segment boundary
-                local segment_end = (i + 1) * segment_size
+                local segment_end = segment_start + segment_size
                 if sample_start >= segment_end and i < num_samples - 1 then
                     sample_start = segment_start + ((offset) % segment_size)
-                    sample_start = math.max(1, math.min(sample_start, readable_pages - pages_per_sample))
+                    sample_start = math.max(readable_start, math.min(sample_start, readable_end - pages_per_sample))
                 end
                 
-                if sample_start <= current_page then
-                    local end_page = math.min(sample_start + pages_per_sample, current_page)
+                if sample_start <= readable_end then
+                    local end_page = math.min(sample_start + pages_per_sample, readable_end)
                     local sample = self.chapter_analyzer:getTextFromPageRange(self.ui, sample_start, end_page, chars_per_sample)
                     if sample and #sample > 100 then
                         table.insert(text_parts, "[SECTION " .. (i + 1) .. "]\n" .. sample)
@@ -1651,7 +2313,9 @@ function M:fetchMoreEntities(entity_type)
             local source_list = is_terms and (self.terms or {}) or (self.characters or {})
             for _, item in ipairs(source_list) do
                 if item.name then
-                    table.insert(exclude_list, item.name)
+                    if not is_anthology or not current_story or self:isEntityInCurrentStory(item, current_story) then
+                        table.insert(exclude_list, item.name)
+                    end
                 end
             end
             
@@ -1663,6 +2327,8 @@ function M:fetchMoreEntities(entity_type)
                 book_text = book_text,
                 exclude_characters = not is_terms and table.concat(exclude_list, ", ") or nil,
                 exclude_terms = is_terms and table.concat(exclude_list, ", ") or nil,
+                story_title = current_story and current_story.story_title or nil,
+                story_id = current_story and current_story.story_id or nil,
             }
             
             local pid, res_file_or_err, err_msg = self.ai_helper:startAIRequest(title, author, context, section_name)
@@ -1705,10 +2371,12 @@ function M:fetchMoreEntities(entity_type)
                 if os.time() - request_started_at > request_timeout then
                     cancelActiveRequest("Fetch timed out")
                     local to_dlg
+                    local to_title = self.loc:t("error") or "Error"
+                    local to_text = self.loc:t("error_timeout") or "Request timed out"
                     to_dlg = ButtonDialog:new{
                         modal = true,
-                        title = self.loc:t("error") or "Error",
-                        text = self.loc:t("error_timeout") or "Request timed out",
+                        title = to_title .. "\n\n" .. to_text,
+                        text = to_text,
                         buttons = {{{ text = self.loc:t("ok") or "OK", callback = function() if to_dlg then UIManager:close(to_dlg) end end }}}
                     }
                     UIManager:show(to_dlg)
@@ -1773,9 +2441,19 @@ function M:fetchMoreEntities(entity_type)
                     local target_list = is_terms and (self.terms or {}) or (self.characters or {})
                     for _, new_item in ipairs(items) do
                         if new_item.name then
+                            if is_anthology and current_story then
+                                new_item.story_id = new_item.story_id or current_story.story_id
+                                new_item.story_title = new_item.story_title or current_story.story_title
+                            end
                             local found = false
                             for _, existing_item in ipairs(target_list) do
-                                if (existing_item.name or ""):lower() == (new_item.name or ""):lower() then
+                                local name_match = (existing_item.name or ""):lower() == (new_item.name or ""):lower()
+                                local story_match = true
+                                if is_anthology and current_story then
+                                    local ex_st = existing_item.story_id or (self.resolveEntityStory and self:resolveEntityStory(existing_item))
+                                    story_match = (ex_st == (new_item.story_id or current_story.story_id))
+                                end
+                                if name_match and story_match then
                                     found = true
                                     break
                                 end
@@ -1786,11 +2464,8 @@ function M:fetchMoreEntities(entity_type)
                             end
                         end
                     end
+                    target_list = self:deduplicateByName(target_list, "name")
                     if is_terms then self.terms = target_list else self.characters = target_list end
-
-                    if is_terms then
-                        self.terms = self:deduplicateByName(self.terms, "name")
-                    end
 
                     -- Re-sort by frequency based on the newly extracted samples
                     if book_text and #book_text > 0 then
@@ -1819,6 +2494,14 @@ function M:fetchMoreEntities(entity_type)
                     updated_data.images = (self.images and #self.images > 0 and self.images) or updated_data.images or (self.book_data and self.book_data.images)
 
                     self.cache_manager:asyncSaveCache(doc_file, updated_data)
+
+                    if self.scanBookForEntities and self.ai_helper and self.ai_helper.settings and self.ai_helper.settings.entity_footnotes_enabled == true then
+                        UIManager:scheduleIn(1, function()
+                            if not self.destroyed and self.scanBookForEntities then
+                                self:scanBookForEntities()
+                            end
+                        end)
+                    end
 
                     if not is_terms then
                         local cur_p = self.ui and self.ui.getCurrentPage and self.ui:getCurrentPage() or 1
@@ -1877,6 +2560,7 @@ function M:fetchAuthorInfo()
         self.ai_helper = AIHelper
         self.ai_helper:init(self.path)
     end
+    if self.applyLanguageLogic then pcall(function() self:applyLanguageLogic() end) end
     if not self.ai_helper:hasApiKey() then
         local ButtonDialog = require("ui/widget/buttondialog")
         local key_dlg
@@ -1989,10 +2673,12 @@ function M:fetchAuthorInfo()
             if os.time() - request_started_at > request_timeout then
                 cancelActiveRequest("Author fetch timed out")
                 local to_dlg
+                local to_title = self.loc:t("error") or "Error"
+                local to_text = self.loc:t("error_timeout") or "Request timed out"
                 to_dlg = ButtonDialog:new{
                     modal = true,
-                    title = self.loc:t("error") or "Error",
-                    text = self.loc:t("error_timeout") or "Request timed out",
+                    title = to_title .. "\n\n" .. to_text,
+                    text = to_text,
                     buttons = {{{ text = self.loc:t("ok") or "OK", callback = function() if to_dlg then UIManager:close(to_dlg) end end }}}
                 }
                 UIManager:show(to_dlg)
@@ -2058,6 +2744,9 @@ function M:fetchAuthorInfo()
                     self.book_type = author_data.book_type
                 end
                 cache.images = (self.images and #self.images > 0 and self.images) or cache.images or (self.book_data and self.book_data.images)
+                cache.timeline_event_len = (self.ai_helper and self.ai_helper.settings and self.ai_helper.settings.timeline_event_len) or cache.timeline_event_len or 200
+                cache.last_fetch_page = self.book_data and self.book_data.last_fetch_page
+                cache.story_fetch_state = self.book_data and self.book_data.story_fetch_state
                 
                 self.cache_manager:asyncSaveCache(doc_file, cache)
                 self:showAuthorInfo()
@@ -2067,27 +2756,76 @@ function M:fetchAuthorInfo()
     end)
 end
 
-function M:checkWeeklyUpdate()
+function M:checkWeeklyUpdate(retry_count)
     if not self.ai_helper or not self.ai_helper.settings then return end
-    
+
     local last_check = self.ai_helper.settings.last_update_check or 0
     local now = os.time()
     local week_seconds = 7 * 24 * 60 * 60
-    
+
     if (now - last_check) > week_seconds then
-        local NetworkMgr = require("ui/network/manager")
-        if NetworkMgr:isConnected() and NetworkMgr:isOnline() then
+        -- Busy check: defer if another AI request or unit scan is running
+        local is_busy = self.bg_fetch_pending or self.bg_fetch_active or self._unit_scan_in_progress
+            or self.is_sequential_scan_active
+            or self._active_ai_cancel or (self.ai_helper and self.ai_helper._async_child_pid)
+        if is_busy then
+            local current_retry = retry_count or 0
+            if current_retry < 3 then
+                self:log("XRayPlugin: Deferring weekly update check because background activity is active (attempt " .. tostring(current_retry + 1) .. "/3)")
+                UIManager:scheduleIn(15, function()
+                    if self.destroyed or not self.ui or not self.ui.document then return end
+                    self:checkWeeklyUpdate(current_retry + 1)
+                end)
+                return
+            end
+        end
+
+        local utils = require(plugin_path .. "xray_utils")
+        if utils and utils.isSilentNetworkAvailable and utils:isSilentNetworkAvailable() then
             self:log("XRayPlugin: Triggering weekly silent update check")
-            self.ai_helper:saveSettings({ last_update_check = now })
+            local document = self.ui and self.ui.document
             local updater = require(plugin_path .. "xray_updater")
-            updater.checkSilentForUpdates(self.loc, self.ai_helper.settings.beta_channel_enabled)
+
+            conductor.runSlot(self, {
+                task = "weekly_update_check",
+                priority = "idle_bg",
+                min_free_kb = 25 * 1024,
+                dedupe_key = "xray:weekly_update_check",
+                subprocess = true,
+                document = document,
+                run = function(done)
+                    updater.checkSilentForUpdates(self.loc, self.ai_helper.settings.beta_channel_enabled, {
+                        should_show = function()
+                            return not self.destroyed and self.ui and self.ui.document == document
+                        end,
+                        on_done = function(status, release)
+                            done()
+                            if self.destroyed then return end
+                            local done_now = os.time()
+                            if status == "shown" or status == "up_to_date" then
+                                self:log("XRayPlugin: Weekly update check finished with status '" .. tostring(status) .. "', stamping 7-day interval")
+                                self.ai_helper:saveSettings({ last_update_check = done_now })
+                            elseif status == "error" then
+                                self:log("XRayPlugin: Weekly update check failed with error, backing off for 24 hours")
+                                -- Stamp 24 hours retry backoff (now - 6 days)
+                                self.ai_helper:saveSettings({ last_update_check = done_now - week_seconds + (24 * 60 * 60) })
+                            elseif status == "suppressed_update" then
+                                self:log("XRayPlugin: Weekly update found but dialog suppressed (book closed/inactive), leaving timestamp unstamped")
+                            end
+                        end,
+                    })
+                end,
+                on_rejected = function(reason)
+                    self:log("XRayPlugin: Weekly update check deferred by Conductor (" .. tostring(reason) .. ")")
+                end,
+            })
         else
             self:log("XRayPlugin: Skipping weekly update check (offline)")
         end
     end
 end
 
-function M:mergeSeriesContext(cache_data, series_info)
+function M:mergeSeriesContext(cache_data, series_info, book_text, skip_save)
     if not cache_data or not series_info then return end
 
     self.characters = self.characters or {}
@@ -2098,7 +2836,9 @@ function M:mergeSeriesContext(cache_data, series_info)
     local function filterPrior(tbl)
         local filtered = {}
         for _, item in ipairs(tbl or {}) do
-            if item and item.source ~= "series_prior" then
+            -- Untouched promoted copies are dropped too, so they are copied afresh below
+            if item and item.source ~= "series_prior"
+                    and not (self.isUntouchedPriorCopy and self:isUntouchedPriorCopy(item)) then
                 table.insert(filtered, item)
             end
         end
@@ -2113,6 +2853,37 @@ function M:mergeSeriesContext(cache_data, series_info)
     local doc_file = self.ui and self.ui.document and self.ui.document.file
     local props = self.ui and self.ui.document and self.ui.document.getProps and self.ui.document:getProps() or {}
     local cur_title = props.title or (self.book_data and (self.book_data.book_title or self.book_data.title))
+
+    local function buildSeriesPriorCopy(source_item, idx, desc_key)
+        local copy = {}
+        for k, v in pairs(source_item) do copy[k] = v end
+        local final_state = type(source_item.states) == "table" and source_item.states[#source_item.states]
+        if final_state then
+            -- Every update path keeps the entry's own text and role current, while states can lag
+            -- behind, so states only fill gaps. Status changes are recorded in states.
+            local function fill(key, value)
+                if (not copy[key] or copy[key] == "") and value and value ~= "" then
+                    copy[key] = value
+                end
+            end
+            fill(desc_key, copy.description)
+            fill(desc_key, final_state[desc_key] or final_state.description)
+            fill("role", final_state.role)
+            if final_state.status and final_state.status ~= "" then
+                copy.status = final_state.status
+            end
+        end
+        -- Prior-book Horizon coordinates must not gate visibility in the current book
+        copy.visible_from = nil
+        copy.alias_visible_from = nil
+        copy.states = nil
+        copy.history = nil
+        copy.source = "series_prior"
+        copy.is_series = true
+        copy.from_series = true
+        copy.source_book = idx
+        return copy
+    end
 
     for _, idx in ipairs(SeriesManager.priorIndicesIn(cache_data.books, series_info.index or 1)) do
         local book_path_for_idx = cache_data.book_paths and cache_data.book_paths[idx]
@@ -2160,12 +2931,7 @@ function M:mergeSeriesContext(cache_data, series_info)
                     end
                     
                     if not found then
-                        local char_copy = {}
-                        for k, v in pairs(new_char) do char_copy[k] = v end
-                        char_copy.source = "series_prior"
-                        char_copy.is_series = true
-                        char_copy.from_series = true
-                        char_copy.source_book = idx
+                        local char_copy = buildSeriesPriorCopy(new_char, idx, "description")
                         char_copy.sort_order = 10000 + idx * 1000 + (tonumber(char_copy.sort_order) or #self.characters)
                         table.insert(self.characters, char_copy)
                     end
@@ -2200,12 +2966,7 @@ function M:mergeSeriesContext(cache_data, series_info)
                         end
                     end
                     if not found then
-                        local loc_copy = {}
-                        for k, v in pairs(new_loc) do loc_copy[k] = v end
-                        loc_copy.source = "series_prior"
-                        loc_copy.is_series = true
-                        loc_copy.from_series = true
-                        loc_copy.source_book = idx
+                        local loc_copy = buildSeriesPriorCopy(new_loc, idx, "description")
                         table.insert(self.locations, loc_copy)
                     end
                 end
@@ -2239,12 +3000,7 @@ function M:mergeSeriesContext(cache_data, series_info)
                         end
                     end
                     if not found then
-                        local term_copy = {}
-                        for k, v in pairs(new_term) do term_copy[k] = v end
-                        term_copy.source = "series_prior"
-                        term_copy.is_series = true
-                        term_copy.from_series = true
-                        term_copy.source_book = idx
+                        local term_copy = buildSeriesPriorCopy(new_term, idx, "definition")
                         table.insert(self.terms, term_copy)
                     end
                 end
@@ -2284,46 +3040,54 @@ function M:mergeSeriesContext(cache_data, series_info)
     end
     self:sortTimelineByTOC(self.timeline)
 
-    -- Re-sort characters by frequency against current book text if available
-    local book_text = self.book_text
-    if (not book_text or #book_text < 100) and self.chapter_analyzer and self.ui and self.ui.document then
-        pcall(function()
-            book_text = self.chapter_analyzer:getTextForAnalysis(self.ui, 50000, nil, 100, nil)
-        end)
-    end
-    if self.characters and #self.characters > 0 then
-        self:sortDataByFrequency(self.characters, book_text or "", "name")
+    -- Re-sort characters by frequency against current book text if provided
+    local text_for_sort = book_text or self.book_text or ""
+    if self.characters and #self.characters > 0 and text_for_sort ~= "" then
+        self:sortDataByFrequency(self.characters, text_for_sort, "name")
     end
 
     self.series_context_loaded = true
-    if not self.cache_manager then
-        self.cache_manager = require(plugin_path .. "xray_cachemanager"):new()
+    if not skip_save then
+        if not self.cache_manager then
+            self.cache_manager = require(plugin_path .. "xray_cachemanager"):new()
+        end
+        local book_path = self.ui and self.ui.document and self.ui.document.file
+        if book_path then
+            if not self.book_data then
+                self.book_data = self.cache_manager:loadCache(book_path) or {}
+            end
+            local cache = self.book_data
+            cache.series_context_loaded = true
+            cache.series_slug = series_info.slug
+            if series_info.index then
+                cache.series_index = series_info.index
+            end
+            if series_info.name then
+                cache.series = series_info.name
+            end
+            cache.characters = self.characters
+            cache.locations = self.locations
+            cache.terms = self.terms
+            cache.timeline = self.timeline
+            cache.images = (self.images and #self.images > 0 and self.images) or cache.images or (self.book_data and self.book_data.images)
+            cache.timeline_event_len = (self.ai_helper and self.ai_helper.settings and self.ai_helper.settings.timeline_event_len) or cache.timeline_event_len or 200
+            cache.last_fetch_page = self.book_data and self.book_data.last_fetch_page
+            cache.story_fetch_state = self.book_data and self.book_data.story_fetch_state
+            self.cache_manager:asyncSaveCache(book_path, cache)
+            self.book_data = cache
+        end
     end
-    local book_path = self.ui and self.ui.document and self.ui.document.file
-    if book_path then
-        if not self.book_data then
-            self.book_data = self.cache_manager:loadCache(book_path) or {}
-        end
-        local cache = self.book_data
-        cache.series_context_loaded = true
-        cache.series_slug = series_info.slug
-        if series_info.index then
-            cache.series_index = series_info.index
-        end
-        if series_info.name then
-            cache.series = series_info.name
-        end
-        cache.characters = self.characters
-        cache.locations = self.locations
-        cache.terms = self.terms
-        cache.timeline = self.timeline
-        cache.images = (self.images and #self.images > 0 and self.images) or cache.images or (self.book_data and self.book_data.images)
-        self.cache_manager:asyncSaveCache(book_path, cache)
-        self.book_data = cache
+    local settings = self.ai_helper and self.ai_helper.settings or {}
+    if self.scanBookForEntities and settings.entity_footnotes_enabled == true then
+        self:scanBookForEntities()
     end
 end
 
 function M:fetchSeriesContext(is_silent, init_wait_dialog, cancel_ref)
+    if self.flushSeriesSync then
+        self:flushSeriesSync()
+    end
+
     local function closeInitWait()
         if init_wait_dialog then
             UIManager:close(init_wait_dialog)
@@ -2354,6 +3118,7 @@ function M:fetchSeriesContext(is_silent, init_wait_dialog, cancel_ref)
     local author = sanitizeMetadata(props.authors)
 
     self:log("XRayPlugin: Series: fetchSeriesContext starting for: title=" .. tostring(title) .. ", author=" .. tostring(author))
+    if self.applyLanguageLogic then pcall(function() self:applyLanguageLogic() end) end
 
     if init_wait_dialog and self.ai_helper then self.ai_helper:setTrapWidget(init_wait_dialog) end
     local series_info = (self.series_manager and self.series_manager.getSeriesInfo and self.series_manager:getSeriesInfo(self.book_data, props, title, author, self.ai_helper))
@@ -2413,11 +3178,11 @@ function M:fetchSeriesContext(is_silent, init_wait_dialog, cancel_ref)
         local idx = book.index
         local cached_book = cache_data.books and cache_data.books[idx]
 
-        -- If missing, or roster stub, or missing entities, or from LLM: check local device storage first!
+        -- If missing, roster stub, non-local, or manual refresh: check local device storage first
         local has_entities = bookHasEntities(cached_book, self.series_manager)
-        if not cached_book or not has_entities or cached_book.source ~= "local_xray" then
+        if not cached_book or not has_entities or cached_book.source ~= "local_xray" or not is_silent then
             local check_path = book.path or (cache_data.book_paths and cache_data.book_paths[idx]) or doc_file
-            local local_book = self.series_manager and self.series_manager.findLocalBookXRay and self.series_manager:findLocalBookXRay(series_info, idx, check_path, book.title, self.cache_manager)
+            local local_book = self.series_manager and self.series_manager.findLocalBookXRay and self.series_manager:findLocalBookXRay(series_info, idx, check_path, book.title, self.cache_manager, not is_silent)
             if bookHasEntities(local_book, self.series_manager) then
                 cached_book = local_book
                 cache_data.books[idx] = local_book
@@ -2609,7 +3374,7 @@ function M:fetchSeriesContext(is_silent, init_wait_dialog, cancel_ref)
                             local err_box
                             err_box = ButtonDialog:new{
                                 modal = true,
-                                title = err_title,
+                                title = err_title .. "\n\n" .. err_text,
                                 text = err_text,
                                 buttons = {{{ text = self.loc:t("ok") or "OK", callback = function() if err_box then UIManager:close(err_box) end end }}}
                             }
@@ -2656,23 +3421,42 @@ function M:checkpointHorizonScan()
     if not self.cache_manager then self.cache_manager = require(plugin_path .. "xray_cachemanager"):new() end
     if not self.book_data then self.book_data = {} end
 
+    if self.sortTimelineByTOC and self.timeline and #self.timeline > 1 then
+        self:sortTimelineByTOC(self.timeline)
+    end
+
     local cache = self.book_data
     cache.characters = self.characters or {}
     cache.locations = self.locations or {}
     cache.terms = self.terms or {}
     cache.historical_figures = self.historical_figures or {}
     cache.timeline = self.timeline or {}
+    cache.chapters_fetched = self.chapters_fetched or {}
     cache.author_info = self.author_info or cache.author_info
     cache.book_title = cache.book_title or (self.ui and self.ui.document and self.ui.document.getProps and self.ui.document:getProps().title)
     cache.book_author = cache.book_author or (self.ui and self.ui.document and self.ui.document.getProps and self.ui.document:getProps().authors)
     cache.images = (self.images and #self.images > 0 and self.images) or cache.images or (self.book_data and self.book_data.images)
+    cache.timeline_event_len = (self.ai_helper and self.ai_helper.settings and self.ai_helper.settings.timeline_event_len) or cache.timeline_event_len or 200
+    cache.last_fetch_page = self.book_data and self.book_data.last_fetch_page
+    cache.story_fetch_state = self.book_data and self.book_data.story_fetch_state
 
     self.cache_manager:asyncSaveCache(doc_file, cache)
+    self:log(string.format("XRayPlugin: Checkpoint saved - Cache totals: %d characters, %d locations, %d terms, %d timeline events.",
+        #(self.characters or {}), #(self.locations or {}), #(self.terms or {}), #(self.timeline or {})))
 end
 
-function M:buildCompactEntityManifest()
+function M:buildCompactEntityManifest(story_id)
     local lines = {}
     local chars = self.characters or {}
+    if story_id then
+        local filt = {}
+        for _, c in ipairs(chars) do
+            local is_rec = c.is_recurring or (self.isEntityRecurring and self:isEntityRecurring(c))
+            local st = c.story_id or (self.resolveEntityStory and self:resolveEntityStory(c))
+            if is_rec or st == story_id then table.insert(filt, c) end
+        end
+        chars = filt
+    end
     if #chars > 0 then
         table.insert(lines, "CHARACTERS:")
         for _, c in ipairs(chars) do
@@ -2688,6 +3472,15 @@ function M:buildCompactEntityManifest()
         end
     end
     local locs = self.locations or {}
+    if story_id then
+        local filt = {}
+        for _, l in ipairs(locs) do
+            local is_rec = l.is_recurring or (self.isEntityRecurring and self:isEntityRecurring(l))
+            local st = l.story_id or (self.resolveEntityStory and self:resolveEntityStory(l))
+            if is_rec or st == story_id then table.insert(filt, l) end
+        end
+        locs = filt
+    end
     if #locs > 0 then
         table.insert(lines, "\nLOCATIONS:")
         for _, l in ipairs(locs) do
@@ -2702,6 +3495,15 @@ function M:buildCompactEntityManifest()
         end
     end
     local terms = self.terms or {}
+    if story_id then
+        local filt = {}
+        for _, t in ipairs(terms) do
+            local is_rec = t.is_recurring or (self.isEntityRecurring and self:isEntityRecurring(t))
+            local st = t.story_id or (self.resolveEntityStory and self:resolveEntityStory(t))
+            if is_rec or st == story_id then table.insert(filt, t) end
+        end
+        terms = filt
+    end
     if #terms > 0 then
         table.insert(lines, "\nTERMS:")
         for _, t in ipairs(terms) do
@@ -2721,16 +3523,47 @@ end
 
 function M:mergeSequentialChapterDelta(delta_data, chapter, chapter_idx, skip_checkpoint)
     if not delta_data or type(delta_data) ~= "table" then return end
-    chapter = chapter or {}
+    if type(chapter) == "number" then
+        chapter = { toc_index = chapter, page = chapter_idx }
+    else
+        chapter = chapter or {}
+    end
     chapter_idx = chapter_idx or chapter.toc_index or 1
     local ch_title = chapter.title or ("Chapter " .. tostring(chapter_idx))
     local ch_page = tonumber(chapter.page)
+    local ch_end_page = tonumber(chapter.end_page) or ch_page
+    if ch_page and ch_end_page and ch_end_page < ch_page then
+        ch_end_page = ch_page
+    end
+    local is_multi_page = (ch_page ~= nil and ch_end_page ~= nil and ch_end_page > ch_page)
     local ch_xp = chapter.xpointer
+
+    local is_anthology = self.isAnthologyMode and self:isAnthologyMode()
+    local ch_story_id = chapter.story_id
+    local ch_story_title = chapter.story_title
+    if is_anthology and not ch_story_id then
+        local st = nil
+        if ch_page then
+            st = self:getCurrentStory(ch_page)
+        elseif chapter_idx and self.chapter_analyzer and self.chapter_analyzer.getStoryForTocIndex then
+            local custom_depth = self.book_data and self.book_data.story_toc_depth
+            st = self.chapter_analyzer:getStoryForTocIndex(self.ui, chapter_idx, custom_depth)
+        end
+        if st then
+            ch_story_id = st.story_id
+            ch_story_title = st.story_title
+        end
+    end
 
     self.characters = self.characters or {}
     self.locations = self.locations or {}
     self.terms = self.terms or {}
     self.timeline = self.timeline or {}
+
+    local new_chars, updated_chars = 0, 0
+    local new_locs, updated_locs = 0, 0
+    local new_terms, updated_terms = 0, 0
+    local new_events = 0
 
     local function norm(s)
         if not s then return "" end
@@ -2742,26 +3575,143 @@ function M:mergeSequentialChapterDelta(delta_data, chapter, chapter_idx, skip_ch
         return prefix .. "_" .. (clean ~= "" and clean or tostring(os.time()))
     end
 
+    local function isSpecificMultiWordName(n)
+        if not n or type(n) ~= "string" then return false end
+        local words = {}
+        for w in n:gmatch("%S+") do table.insert(words, w) end
+        return #words >= 2
+    end
+
+    local function resolveChapterGate(raw_page, default_to_end)
+        if ch_page == nil then
+            return tonumber(raw_page), nil
+        end
+        local p = tonumber(raw_page)
+        if not p then
+            p = (default_to_end and is_multi_page) and ch_end_page or ch_page
+        else
+            p = math.max(ch_page, math.min(ch_end_page, p))
+        end
+        local pct = 0.0
+        if is_multi_page then
+            pct = math.floor(((p - ch_page) / (ch_end_page - ch_page)) * 10000 + 0.5) / 10000
+        end
+        return p, pct
+    end
+
+    local function seedBaselineStateIfMissing(existing, is_term)
+        if not existing or (existing.states and #existing.states > 0) or existing.source == "series_prior" then
+            return
+        end
+        if existing.source_book and SeriesManager.hasPriorSection(existing.definition or existing.description) then
+            return
+        end
+        local desc_field = is_term and (existing.definition or existing.description) or existing.description
+        if desc_field and desc_field ~= "" then
+            local b_chap = existing.visible_from and existing.visible_from.chapter_index
+            local b_page = existing.visible_from and existing.visible_from.page_hint
+            if not b_chap and existing.history and #existing.history > 0 then
+                b_page = existing.history[1].page or 1
+                b_chap = 1
+            end
+            b_chap = b_chap or 1
+            b_page = b_page or 1
+            existing.states = {
+                {
+                    chapter_index = b_chap,
+                    chapter_title = (existing.visible_from and existing.visible_from.chapter_title) or "Initial",
+                    page_hint = b_page,
+                    chapter_pct = 0.0,
+                    ch_start_page = b_page,
+                    ch_end_page = b_page,
+                    role = existing.role,
+                    status = existing.status or "alive",
+                    description = desc_field,
+                    evidence = "Initial appearance"
+                }
+            }
+        end
+    end
+
+    local function sortStates(states)
+        if not states or #states <= 1 then return end
+        table.sort(states, function(s1, s2)
+            local ch1, ch2 = s1.chapter_index or 0, s2.chapter_index or 0
+            if ch1 ~= ch2 then return ch1 < ch2 end
+            local p1, p2 = s1.page_hint or 0, s2.page_hint or 0
+            if p1 ~= p2 then return p1 < p2 end
+            return (s1.chapter_pct or 0) < (s2.chapter_pct or 0)
+        end)
+    end
+
     local function findEntity(list, name, aliases)
         local n_target = norm(name)
         if n_target == "" then return nil end
+        -- Pass 1: exact match or canonical match in the same story
         for _, e in ipairs(list) do
-            if norm(e.name) == n_target then return e end
-            if e.aliases then
-                for _, a in ipairs(e.aliases) do
-                    if norm(a) == n_target then return e end
+            local story_match = not is_anthology or not ch_story_id or (e.story_id or (self.resolveEntityStory and self:resolveEntityStory(e))) == ch_story_id
+            if story_match then
+                if norm(e.name) == n_target then return e end
+                if e.aliases then
+                    for _, a in ipairs(e.aliases) do
+                        if norm(a) == n_target then return e end
+                    end
                 end
-            end
-            if aliases then
-                for _, a in ipairs(aliases) do
-                    if norm(e.name) == norm(a) then return e end
+                if aliases then
+                    for _, a in ipairs(aliases) do
+                        if norm(e.name) == norm(a) then return e end
+                    end
+                end
+                if self.namesMatchCanonical and self:namesMatchCanonical(e.name, name) then
+                    return e
                 end
             end
         end
+
+        -- Pass 2: in anthology mode, link across stories for multi-word or recurring entities
+        if is_anthology and ch_story_id then
+            for _, e in ipairs(list) do
+                local eligible = e.is_recurring or (self.isEntityRecurring and self:isEntityRecurring(e)) or isSpecificMultiWordName(e.name)
+                if eligible then
+                    local matched = (norm(e.name) == n_target)
+                    if not matched and e.aliases then
+                        for _, a in ipairs(e.aliases) do
+                            if norm(a) == n_target then matched = true; break end
+                        end
+                    end
+                    if not matched and aliases then
+                        for _, a in ipairs(aliases) do
+                            if norm(e.name) == norm(a) then matched = true; break end
+                        end
+                    end
+                    if not matched and self.namesMatchCanonical and self:namesMatchCanonical(e.name, name) then
+                        matched = true
+                    end
+                    if matched then
+                        e.is_recurring = true
+                        local ex_st = e.story_id or (self.resolveEntityStory and self:resolveEntityStory(e))
+                        if self.markStoryPresence then
+                            if ex_st then self:markStoryPresence(e.name, ex_st) end
+                            self:markStoryPresence(e.name, ch_story_id)
+                        else
+                            if self.book_data then
+                                self.book_data.story_presence = self.book_data.story_presence or {}
+                                self.book_data.story_presence[e.name] = self.book_data.story_presence[e.name] or {}
+                                if ex_st then self.book_data.story_presence[e.name][ex_st] = true end
+                                self.book_data.story_presence[e.name][ch_story_id] = true
+                            end
+                        end
+                        return e
+                    end
+                end
+            end
+        end
+
         return nil
     end
 
-    local function promotePriorEntity(existing)
+    local function promotePriorEntity(existing, first_page, first_pct)
+        if self.adoptPriorEntity then self:adoptPriorEntity(existing) end
         if existing.source == "series_prior" then
             existing.source = nil
             existing.is_series = true
@@ -2771,96 +3721,141 @@ function M:mergeSequentialChapterDelta(delta_data, chapter, chapter_idx, skip_ch
             existing.visible_from = {
                 chapter_index = chapter_idx,
                 chapter_title = ch_title,
-                page_hint = ch_page,
+                page_hint = first_page or ch_page,
+                chapter_pct = first_pct or 0.0,
+                ch_start_page = ch_page,
+                ch_end_page = ch_end_page,
                 xpointer = ch_xp
             }
         end
     end
 
     local function updateEntityDescPreservingPrior(existing, new_desc, key)
-        if not new_desc or new_desc == "" then return end
-        local field = key or "description"
-        local exist_desc = existing[field] or existing.description or ""
-        if type(exist_desc) == "string" and exist_desc:find("%[From Book [%d%.]+%]") then
-            local prior_parts = {}
-            for sec in (exist_desc .. "\n\n"):gmatch("(.-)\n%s*\n+") do
-                local trimmed = sec:match("^%s*(.-)%s*$")
-                if trimmed and trimmed:find("^%[From Book [%d%.]+%]") then
-                    table.insert(prior_parts, trimmed)
-                end
-            end
-            if #prior_parts > 0 then
-                local combined = SeriesManager.reorderSeriesDescription(new_desc .. "\n\n" .. table.concat(prior_parts, "\n\n"))
-                existing[field] = combined
-                if field ~= "description" then existing.description = combined end
-                return
-            end
+        if self.updateEntityDescPreservingPrior then
+            return self:updateEntityDescPreservingPrior(existing, new_desc, key)
         end
-        existing[field] = new_desc
-        if field ~= "description" then existing.description = new_desc end
+        return M.updateEntityDescPreservingPrior(self, existing, new_desc, key)
     end
 
-    local function mergeAliases(existing, new_aliases)
+    local function mergeAliases(existing, new_aliases, gate_info)
         if not new_aliases or type(new_aliases) ~= "table" then return end
         existing.aliases = existing.aliases or {}
         local seen_a = {}
         for _, a in ipairs(existing.aliases) do seen_a[a:lower()] = true end
         for _, a in ipairs(new_aliases) do
-            if a and a ~= "" and not seen_a[a:lower()] then
-                table.insert(existing.aliases, a)
-                seen_a[a:lower()] = true
+            local a_clean = type(a) == "string" and a:match("^%s*(.-)%s*$") or ""
+            if a_clean ~= "" and not seen_a[a_clean:lower()] then
+                table.insert(existing.aliases, a_clean)
+                seen_a[a_clean:lower()] = true
+                if gate_info then
+                    existing.alias_visible_from = existing.alias_visible_from or {}
+                    existing.alias_visible_from[a_clean:lower()] = gate_info
+                end
             end
         end
+    end
+
+    local function buildDeltaEntityStates(item, first_p, first_pc, full_p, full_pc, def_role, def_status)
+        local intro_desc = type(item.intro_description) == "string" and item.intro_description:match("^%s*(.-)%s*$") or ""
+        local full_desc = item.description or item.definition or ""
+        local states = {}
+
+        local function makeState(p_hint, p_pct, role, status, desc)
+            local s = {
+                chapter_index = chapter_idx,
+                chapter_title = ch_title,
+                page_hint = p_hint,
+                chapter_pct = p_pct,
+                ch_start_page = ch_page,
+                ch_end_page = ch_end_page,
+                xpointer = ch_xp,
+                description = desc or "",
+                evidence = item.evidence or ""
+            }
+            if role or def_role then s.role = role or def_role end
+            if status or def_status then s.status = status or def_status end
+            return s
+        end
+
+        if is_multi_page and intro_desc ~= "" and intro_desc ~= full_desc and full_p and first_p and full_p > first_p then
+            table.insert(states, makeState(first_p, first_pc, item.intro_role or item.role, item.intro_status or item.status, intro_desc))
+            table.insert(states, makeState(full_p, full_pc, item.role, item.status, full_desc))
+        elseif is_multi_page and intro_desc == "" and full_p and first_p and full_p > first_p then
+            table.insert(states, makeState(full_p, full_pc, item.role, item.status, full_desc))
+        else
+            table.insert(states, makeState(first_p, first_pc, item.role, item.status, full_desc))
+        end
+        return states, full_desc
     end
 
     -- 1. Characters: new
     if delta_data.new_characters and type(delta_data.new_characters) == "table" then
         for _, c in ipairs(delta_data.new_characters) do
             if c.name and c.name ~= "" then
+                local first_page, first_pct = resolveChapterGate(c.first_page, false)
+                local full_page, full_pct = resolveChapterGate(c.page, true)
+                if full_page and first_page and full_page < first_page then
+                    full_page, full_pct = first_page, first_pct
+                end
+
                 local existing = findEntity(self.characters, c.name, c.aliases)
                 if existing then
-                    promotePriorEntity(existing)
-                    mergeAliases(existing, c.aliases)
+                    if not (self.isExternalEntry and self:isExternalEntry(existing)) then
+                    updated_chars = updated_chars + 1
+                    promotePriorEntity(existing, first_page, first_pct)
+                    seedBaselineStateIfMissing(existing, false)
+                    local upd_gate = {
+                        chapter_index = chapter_idx,
+                        chapter_title = ch_title,
+                        page_hint = full_page,
+                        chapter_pct = full_pct,
+                        ch_start_page = ch_page,
+                        ch_end_page = ch_end_page,
+                        xpointer = ch_xp,
+                    }
+                    mergeAliases(existing, c.aliases, upd_gate)
                     existing.states = existing.states or {}
                     table.insert(existing.states, {
                         chapter_index = chapter_idx,
                         chapter_title = ch_title,
-                        page_hint = ch_page,
+                        page_hint = full_page,
+                        chapter_pct = full_pct,
+                        ch_start_page = ch_page,
+                        ch_end_page = ch_end_page,
                         xpointer = ch_xp,
                         role = c.role or existing.role,
                         status = c.status or existing.status or "alive",
                         description = c.description or existing.description,
                         evidence = c.evidence or ""
                     })
+                    sortStates(existing.states)
                     if c.role and c.role ~= "" then existing.role = c.role end
                     if c.status and c.status ~= "" then existing.status = c.status end
                     updateEntityDescPreservingPrior(existing, c.description)
+                    end
                 else
+                    new_chars = new_chars + 1
+                    local states, full_desc = buildDeltaEntityStates(c, first_page, first_pct, full_page, full_pct, "Character", "alive")
+
                     local new_char = {
                         id = c.id or makeId("char", c.name),
                         name = c.name,
                         aliases = c.aliases or {},
                         role = c.role or "Character",
                         status = c.status or "alive",
-                        description = c.description or "",
+                        description = full_desc,
+                        story_id = ch_story_id,
+                        story_title = ch_story_title,
                         visible_from = {
                             chapter_index = chapter_idx,
                             chapter_title = ch_title,
-                            page_hint = ch_page,
+                            page_hint = first_page,
+                            chapter_pct = first_pct,
+                            ch_start_page = ch_page,
+                            ch_end_page = ch_end_page,
                             xpointer = ch_xp
                         },
-                        states = {
-                            {
-                                chapter_index = chapter_idx,
-                                chapter_title = ch_title,
-                                page_hint = ch_page,
-                                xpointer = ch_xp,
-                                role = c.role or "Character",
-                                status = c.status or "alive",
-                                description = c.description or "",
-                                evidence = c.evidence or ""
-                            }
-                        }
+                        states = states
                     }
                     table.insert(self.characters, new_char)
                 end
@@ -2872,20 +3867,37 @@ function M:mergeSequentialChapterDelta(delta_data, chapter, chapter_idx, skip_ch
     if delta_data.character_state_updates and type(delta_data.character_state_updates) == "table" then
         for _, u in ipairs(delta_data.character_state_updates) do
             if u.name and u.name ~= "" then
+                local upd_page, upd_pct = resolveChapterGate(u.page, true)
                 local existing = findEntity(self.characters, u.name, u.aliases)
                 if existing then
-                    promotePriorEntity(existing)
-                    mergeAliases(existing, u.aliases)
+                    if not (self.isExternalEntry and self:isExternalEntry(existing)) then
+                    updated_chars = updated_chars + 1
+                    promotePriorEntity(existing, upd_page, upd_pct)
+                    seedBaselineStateIfMissing(existing, false)
+                    local upd_gate = {
+                        chapter_index = chapter_idx,
+                        chapter_title = ch_title,
+                        page_hint = upd_page,
+                        chapter_pct = upd_pct,
+                        ch_start_page = ch_page,
+                        ch_end_page = ch_end_page,
+                        xpointer = ch_xp,
+                    }
+                    mergeAliases(existing, u.aliases, upd_gate)
                     existing.states = existing.states or {}
                     local already_has_chapter_state = false
                     for _, s in ipairs(existing.states) do
-                        if s.chapter_index == chapter_idx then
+                        if s.chapter_index == chapter_idx and (s.page_hint == upd_page or not is_multi_page) then
                             already_has_chapter_state = true
                             if u.role and u.role ~= "" then s.role = u.role end
                             if u.status and u.status ~= "" then s.status = u.status end
                             if u.change and u.change ~= "" then s.change = u.change end
                             if u.description and u.description ~= "" then s.description = u.description end
                             if u.evidence and u.evidence ~= "" then s.evidence = u.evidence end
+                            s.page_hint = upd_page
+                            s.chapter_pct = upd_pct
+                            s.ch_start_page = ch_page
+                            s.ch_end_page = ch_end_page
                             break
                         end
                     end
@@ -2893,7 +3905,10 @@ function M:mergeSequentialChapterDelta(delta_data, chapter, chapter_idx, skip_ch
                         table.insert(existing.states, {
                             chapter_index = chapter_idx,
                             chapter_title = ch_title,
-                            page_hint = ch_page,
+                            page_hint = upd_page,
+                            chapter_pct = upd_pct,
+                            ch_start_page = ch_page,
+                            ch_end_page = ch_end_page,
                             xpointer = ch_xp,
                             role = u.role or existing.role,
                             status = u.status or existing.status or "alive",
@@ -2901,11 +3916,14 @@ function M:mergeSequentialChapterDelta(delta_data, chapter, chapter_idx, skip_ch
                             description = u.description or existing.description,
                             evidence = u.evidence or ""
                         })
+                        sortStates(existing.states)
                     end
                     if u.role and u.role ~= "" then existing.role = u.role end
                     if u.status and u.status ~= "" then existing.status = u.status end
                     updateEntityDescPreservingPrior(existing, u.description)
+                    end
                 else
+                    new_chars = new_chars + 1
                     table.insert(self.characters, {
                         id = u.id or makeId("char", u.name),
                         name = u.name,
@@ -2913,17 +3931,25 @@ function M:mergeSequentialChapterDelta(delta_data, chapter, chapter_idx, skip_ch
                         role = u.role or "Character",
                         status = u.status or "alive",
                         description = u.description or "",
+                        story_id = ch_story_id,
+                        story_title = ch_story_title,
                         visible_from = {
                             chapter_index = chapter_idx,
                             chapter_title = ch_title,
-                            page_hint = ch_page,
+                            page_hint = upd_page,
+                            chapter_pct = upd_pct,
+                            ch_start_page = ch_page,
+                            ch_end_page = ch_end_page,
                             xpointer = ch_xp
                         },
                         states = {
                             {
                                 chapter_index = chapter_idx,
                                 chapter_title = ch_title,
-                                page_hint = ch_page,
+                                page_hint = upd_page,
+                                chapter_pct = upd_pct,
+                                ch_start_page = ch_page,
+                                ch_end_page = ch_end_page,
                                 xpointer = ch_xp,
                                 role = u.role or "Character",
                                 status = u.status or "alive",
@@ -2942,40 +3968,53 @@ function M:mergeSequentialChapterDelta(delta_data, chapter, chapter_idx, skip_ch
     if delta_data.new_locations and type(delta_data.new_locations) == "table" then
         for _, l in ipairs(delta_data.new_locations) do
             if l.name and l.name ~= "" then
+                local first_page, first_pct = resolveChapterGate(l.first_page, false)
+                local full_page, full_pct = resolveChapterGate(l.page, true)
+                if full_page and first_page and full_page < first_page then
+                    full_page, full_pct = first_page, first_pct
+                end
+
                 local existing = findEntity(self.locations, l.name)
                 if existing then
-                    promotePriorEntity(existing)
+                    if not (self.isExternalEntry and self:isExternalEntry(existing)) then
+                    updated_locs = updated_locs + 1
+                    promotePriorEntity(existing, first_page, first_pct)
+                    seedBaselineStateIfMissing(existing, false)
                     existing.states = existing.states or {}
                     table.insert(existing.states, {
                         chapter_index = chapter_idx,
                         chapter_title = ch_title,
-                        page_hint = ch_page,
+                        page_hint = full_page,
+                        chapter_pct = full_pct,
+                        ch_start_page = ch_page,
+                        ch_end_page = ch_end_page,
                         xpointer = ch_xp,
                         description = l.description or existing.description,
                         evidence = l.evidence or ""
                     })
+                    sortStates(existing.states)
                     updateEntityDescPreservingPrior(existing, l.description)
+                    end
                 else
+                    new_locs = new_locs + 1
+                    local states, full_desc = buildDeltaEntityStates(l, first_page, first_pct, full_page, full_pct)
+
                     table.insert(self.locations, {
                         id = l.id or makeId("loc", l.name),
                         name = l.name,
-                        description = l.description or "",
+                        description = full_desc,
+                        story_id = ch_story_id,
+                        story_title = ch_story_title,
                         visible_from = {
                             chapter_index = chapter_idx,
                             chapter_title = ch_title,
-                            page_hint = ch_page,
+                            page_hint = first_page,
+                            chapter_pct = first_pct,
+                            ch_start_page = ch_page,
+                            ch_end_page = ch_end_page,
                             xpointer = ch_xp
                         },
-                        states = {
-                            {
-                                chapter_index = chapter_idx,
-                                chapter_title = ch_title,
-                                page_hint = ch_page,
-                                xpointer = ch_xp,
-                                description = l.description or "",
-                                evidence = l.evidence or ""
-                            }
-                        }
+                        states = states
                     })
                 end
             end
@@ -2984,36 +4023,54 @@ function M:mergeSequentialChapterDelta(delta_data, chapter, chapter_idx, skip_ch
     if delta_data.location_state_updates and type(delta_data.location_state_updates) == "table" then
         for _, u in ipairs(delta_data.location_state_updates) do
             if u.name and u.name ~= "" then
+                local upd_page, upd_pct = resolveChapterGate(u.page, true)
                 local existing = findEntity(self.locations, u.name)
                 if existing then
-                    promotePriorEntity(existing)
+                    if not (self.isExternalEntry and self:isExternalEntry(existing)) then
+                    updated_locs = updated_locs + 1
+                    promotePriorEntity(existing, upd_page, upd_pct)
+                    seedBaselineStateIfMissing(existing, false)
                     existing.states = existing.states or {}
                     table.insert(existing.states, {
                         chapter_index = chapter_idx,
                         chapter_title = ch_title,
-                        page_hint = ch_page,
+                        page_hint = upd_page,
+                        chapter_pct = upd_pct,
+                        ch_start_page = ch_page,
+                        ch_end_page = ch_end_page,
                         xpointer = ch_xp,
                         change = u.change or "",
                         description = u.description or existing.description,
                         evidence = u.evidence or ""
                     })
+                    sortStates(existing.states)
                     updateEntityDescPreservingPrior(existing, u.description)
+                    end
                 else
+                    new_locs = new_locs + 1
                     table.insert(self.locations, {
                         id = u.id or makeId("loc", u.name),
                         name = u.name,
                         description = u.description or "",
+                        story_id = ch_story_id,
+                        story_title = ch_story_title,
                         visible_from = {
                             chapter_index = chapter_idx,
                             chapter_title = ch_title,
-                            page_hint = ch_page,
+                            page_hint = upd_page,
+                            chapter_pct = upd_pct,
+                            ch_start_page = ch_page,
+                            ch_end_page = ch_end_page,
                             xpointer = ch_xp
                         },
                         states = {
                             {
                                 chapter_index = chapter_idx,
                                 chapter_title = ch_title,
-                                page_hint = ch_page,
+                                page_hint = upd_page,
+                                chapter_pct = upd_pct,
+                                ch_start_page = ch_page,
+                                ch_end_page = ch_end_page,
                                 xpointer = ch_xp,
                                 change = u.change or "",
                                 description = u.description or "",
@@ -3030,42 +4087,55 @@ function M:mergeSequentialChapterDelta(delta_data, chapter, chapter_idx, skip_ch
     if delta_data.new_terms and type(delta_data.new_terms) == "table" then
         for _, t in ipairs(delta_data.new_terms) do
             if t.name and t.name ~= "" then
+                local first_page, first_pct = resolveChapterGate(t.first_page, false)
+                local full_page, full_pct = resolveChapterGate(t.page, true)
+                if full_page and first_page and full_page < first_page then
+                    full_page, full_pct = first_page, first_pct
+                end
+
                 local existing = findEntity(self.terms, t.name)
                 if existing then
-                    promotePriorEntity(existing)
+                    if not (self.isExternalEntry and self:isExternalEntry(existing)) then
+                    updated_terms = updated_terms + 1
+                    promotePriorEntity(existing, first_page, first_pct)
+                    seedBaselineStateIfMissing(existing, true)
                     existing.states = existing.states or {}
                     local desc = t.description or t.definition or existing.description or existing.definition
                     table.insert(existing.states, {
                         chapter_index = chapter_idx,
                         chapter_title = ch_title,
-                        page_hint = ch_page,
+                        page_hint = full_page,
+                        chapter_pct = full_pct,
+                        ch_start_page = ch_page,
+                        ch_end_page = ch_end_page,
                         xpointer = ch_xp,
                         description = desc,
                         evidence = t.evidence or ""
                     })
+                    sortStates(existing.states)
                     updateEntityDescPreservingPrior(existing, desc, "definition")
+                    end
                 else
+                    new_terms = new_terms + 1
+                    local states, full_desc = buildDeltaEntityStates(t, first_page, first_pct, full_page, full_pct)
+
                     table.insert(self.terms, {
                         id = t.id or makeId("term", t.name),
                         name = t.name,
-                        definition = t.description or t.definition or "",
-                        description = t.description or t.definition or "",
+                        definition = full_desc,
+                        description = full_desc,
+                        story_id = ch_story_id,
+                        story_title = ch_story_title,
                         visible_from = {
                             chapter_index = chapter_idx,
                             chapter_title = ch_title,
-                            page_hint = ch_page,
+                            page_hint = first_page,
+                            chapter_pct = first_pct,
+                            ch_start_page = ch_page,
+                            ch_end_page = ch_end_page,
                             xpointer = ch_xp
                         },
-                        states = {
-                            {
-                                chapter_index = chapter_idx,
-                                chapter_title = ch_title,
-                                page_hint = ch_page,
-                                xpointer = ch_xp,
-                                description = t.description or t.definition or "",
-                                evidence = t.evidence or ""
-                            }
-                        }
+                        states = states
                     })
                 end
             end
@@ -3074,39 +4144,57 @@ function M:mergeSequentialChapterDelta(delta_data, chapter, chapter_idx, skip_ch
     if delta_data.term_state_updates and type(delta_data.term_state_updates) == "table" then
         for _, u in ipairs(delta_data.term_state_updates) do
             if u.name and u.name ~= "" then
+                local upd_page, upd_pct = resolveChapterGate(u.page, true)
                 local existing = findEntity(self.terms, u.name)
                 if existing then
-                    promotePriorEntity(existing)
+                    if not (self.isExternalEntry and self:isExternalEntry(existing)) then
+                    updated_terms = updated_terms + 1
+                    promotePriorEntity(existing, upd_page, upd_pct)
+                    seedBaselineStateIfMissing(existing, true)
                     existing.states = existing.states or {}
                     local desc = u.description or u.definition or existing.description or existing.definition
                     table.insert(existing.states, {
                         chapter_index = chapter_idx,
                         chapter_title = ch_title,
-                        page_hint = ch_page,
+                        page_hint = upd_page,
+                        chapter_pct = upd_pct,
+                        ch_start_page = ch_page,
+                        ch_end_page = ch_end_page,
                         xpointer = ch_xp,
                         change = u.change or "",
                         description = desc,
                         evidence = u.evidence or ""
                     })
+                    sortStates(existing.states)
                     updateEntityDescPreservingPrior(existing, desc, "definition")
+                    end
                 else
+                    new_terms = new_terms + 1
                     local desc = u.description or u.definition or ""
                     table.insert(self.terms, {
                         id = u.id or makeId("term", u.name),
                         name = u.name,
                         definition = desc,
                         description = desc,
+                        story_id = ch_story_id,
+                        story_title = ch_story_title,
                         visible_from = {
                             chapter_index = chapter_idx,
                             chapter_title = ch_title,
-                            page_hint = ch_page,
+                            page_hint = upd_page,
+                            chapter_pct = upd_pct,
+                            ch_start_page = ch_page,
+                            ch_end_page = ch_end_page,
                             xpointer = ch_xp
                         },
                         states = {
                             {
                                 chapter_index = chapter_idx,
                                 chapter_title = ch_title,
-                                page_hint = ch_page,
+                                page_hint = upd_page,
+                                chapter_pct = upd_pct,
+                                ch_start_page = ch_page,
+                                ch_end_page = ch_end_page,
                                 xpointer = ch_xp,
                                 change = u.change or "",
                                 description = desc,
@@ -3119,44 +4207,158 @@ function M:mergeSequentialChapterDelta(delta_data, chapter, chapter_idx, skip_ch
         end
     end
 
-    -- 5. Timeline Event
-    if delta_data.timeline_event and delta_data.timeline_event.event and delta_data.timeline_event.event ~= "" then
-        local ev_title = delta_data.timeline_event.chapter or ch_title
+    -- 5. Timeline Event (accepts both string from batch scan and table from single chapter)
+    local timeline_ev = delta_data.timeline_event
+    local ev_text = nil
+    local ev_title = ch_title
+
+    if type(timeline_ev) == "string" then
+        ev_text = timeline_ev
+    elseif type(timeline_ev) == "table" then
+        ev_text = timeline_ev.event or timeline_ev.summary or timeline_ev.description or timeline_ev.text
+        if type(timeline_ev.chapter) == "string" and timeline_ev.chapter:match("%S") then
+            ev_title = timeline_ev.chapter
+        end
+    end
+
+    if type(ev_text) == "string" then
+        ev_text = ev_text:gsub("^%s+", ""):gsub("%s+$", "")
+    else
+        ev_text = nil
+    end
+
+    if ev_text and ev_text ~= "" then
+        if is_anthology and self.chapter_analyzer then
+            local st = nil
+            if ch_page then
+                st = self.chapter_analyzer:getStoryForPage(self.ui, ch_page)
+            end
+            if not st and ev_title and self.normalizeChapterName then
+                local n_ev = self:normalizeChapterName(ev_title)
+                local sm = self.chapter_analyzer:getStoryMap(self.ui)
+                if sm and sm.stories then
+                    for _, s in ipairs(sm.stories) do
+                        if self:normalizeChapterName(s.story_title) == n_ev then
+                            st = s
+                            break
+                        end
+                    end
+                end
+            end
+            if not st and chapter_idx then
+                st = self.chapter_analyzer:getStoryForTocIndex(self.ui, chapter_idx)
+            end
+            if st then
+                ch_story_id = st.story_id
+                ch_story_title = st.story_title
+            end
+        end
+
         local already_has_ev = false
+        local norm_ev_title = self.normalizeChapterName and self:normalizeChapterName(ev_title) or ev_title:lower()
+        local is_virtual_seg = chapter and (chapter.is_virtual or chapter.is_virtual_segment)
         for _, ev in ipairs(self.timeline) do
-            if ev.chapter == ev_title and ((ev.page and ch_page and ev.page == ch_page) or (ev.chapter_index and ev.chapter_index == chapter_idx)) then
+            local story_match = not is_anthology or not ch_story_id or (ev.story_id or (self.resolveEntityStory and self:resolveEntityStory(ev))) == ch_story_id
+            local norm_existing = self.normalizeChapterName and self:normalizeChapterName(ev.chapter or "") or (ev.chapter or ""):lower()
+            local same_chapter = (norm_existing ~= "" and norm_existing == norm_ev_title)
+            local same_index = (ev.chapter_index and chapter_idx and ev.chapter_index == chapter_idx)
+            local same_page = (ev.page and ch_page and tonumber(ev.page) == tonumber(ch_page))
+            local page_mismatch = (ev.page and ch_page and tonumber(ev.page) ~= tonumber(ch_page))
+
+            local is_distinct_virtual = is_virtual_seg or (page_mismatch and norm_existing ~= norm_ev_title)
+            if story_match and not is_distinct_virtual and (same_index or (same_chapter and same_page) or (ev.chapter == ev_title and (same_page or same_index))) then
                 already_has_ev = true
+                ev.event = ev_text
+                ev.chapter = ev_title
+                if ch_page and not ev.page then ev.page = ch_page end
+                if is_multi_page and ch_end_page and not ev.end_page then ev.end_page = ch_end_page end
+                if is_multi_page and not ev.chapter_pct then ev.chapter_pct = 1.0 end
+                if chapter_idx and not ev.chapter_index then ev.chapter_index = chapter_idx end
+                break
+            elseif story_match and same_chapter and same_page then
+                already_has_ev = true
+                ev.event = ev_text
+                if is_multi_page and ch_end_page and not ev.end_page then ev.end_page = ch_end_page end
+                if is_multi_page and not ev.chapter_pct then ev.chapter_pct = 1.0 end
                 break
             end
         end
         if not already_has_ev then
+            new_events = new_events + 1
             table.insert(self.timeline, {
                 chapter = ev_title,
-                event = delta_data.timeline_event.event,
+                event = ev_text,
                 chapter_index = chapter_idx,
-                page = ch_page
+                page = ch_page,
+                end_page = is_multi_page and ch_end_page or ch_page,
+                chapter_pct = is_multi_page and 1.0 or 0.0,
+                story_id = ch_story_id,
+                story_title = ch_story_title,
             })
         end
     end
+
+    self:log(string.format("XRayPlugin: Merged delta for '%s' (Ch. %s) -> New: [%d chars, %d locs, %d terms], Updated states: [%d chars, %d locs, %d terms], Events: %d",
+        ch_title, tostring(chapter_idx), new_chars, new_locs, new_terms, updated_chars, updated_locs, updated_terms, new_events))
 
     -- Mark chapter as fetched
     self.chapters_fetched = self.chapters_fetched or {}
     local unique_id = ch_title .. "_" .. tostring(ch_page)
     self.chapters_fetched[unique_id] = true
 
+    local ch_end_page = tonumber(chapter and chapter.end_page) or ch_page
+    local record_page = ch_end_page or ch_page
+
+    self.book_data = self.book_data or {}
+    if record_page and (not self.book_data.last_fetch_page or record_page > self.book_data.last_fetch_page) then
+        self.book_data.last_fetch_page = record_page
+    end
+
+    if is_anthology and ch_story_id then
+        self.book_data.story_fetch_state = self.book_data.story_fetch_state or {}
+        local st_state = self.book_data.story_fetch_state[ch_story_id] or {
+            story_id = ch_story_id,
+            story_title = ch_story_title,
+        }
+        st_state.story_id = ch_story_id
+        st_state.story_title = ch_story_title or st_state.story_title
+        if record_page and (not st_state.last_fetch_page or record_page > st_state.last_fetch_page) then
+            st_state.last_fetch_page = record_page
+        end
+        if chapter_idx and (not st_state.last_fetch_chapter or chapter_idx > st_state.last_fetch_chapter) then
+            st_state.last_fetch_chapter = chapter_idx
+        end
+        st_state.terms_fetched = true
+        self.book_data.story_fetch_state[ch_story_id] = st_state
+    end
+
     -- Checkpoint immediately (unless part of a multi-chapter batch)
-    if not skip_checkpoint then
+    if not skip_checkpoint and self.checkpointHorizonScan then
         self:checkpointHorizonScan()
     end
 end
 
-function M:queueSequentialChapterScan(target_chapter_indices, is_manual, on_progress, on_done)
+function M:queueSequentialChapterScan(target_chapter_indices, is_manual, on_progress, on_done, force_rescan)
     if not target_chapter_indices or #target_chapter_indices == 0 then
-        if on_done then on_done(true) end
+        if on_done then on_done(true, nil, 0) end
         return
     end
 
-    self.chapters_fetched = self.chapters_fetched or {}
+    if force_rescan then
+        self.chapters_fetched = {}
+    else
+        self.chapters_fetched = self.chapters_fetched or {}
+    end
+
+    if is_manual and self._book_type_detecting and self.ai_helper and self.ai_helper.cancelAsyncChild then
+        self:log("XRayPlugin: Pre-empting background book-type detection for manual pregeneration.")
+        self.ai_helper:cancelAsyncChild()
+        self._book_type_detecting = nil
+    end
+    if self.applyLanguageLogic then pcall(function() self:applyLanguageLogic() end) end
+    if self.ui and self.ui.doc_settings and self.ui.doc_settings.flush then
+        pcall(function() self.ui.doc_settings:flush() end)
+    end
 
     -- Resolve raw TOC
     local raw_toc
@@ -3187,6 +4389,13 @@ function M:queueSequentialChapterScan(target_chapter_indices, is_manual, on_prog
         end
         if ch then
             ch.toc_index = idx or ch.toc_index or 1
+            if self.isAnthologyMode and self:isAnthologyMode() and self.chapter_analyzer then
+                local st = self.chapter_analyzer:getStoryForTocIndex(self.ui, ch.toc_index)
+                if st then
+                    ch.story_id = st.story_id
+                    ch.story_title = st.story_title
+                end
+            end
             table.insert(queue, ch)
         end
     end
@@ -3196,13 +4405,60 @@ function M:queueSequentialChapterScan(target_chapter_indices, is_manual, on_prog
         return
     end
 
+    -- Build parent chapter mapping to distinguish actual TOC chapters from virtual segments
+    local parent_chapter_map = {}
+    local parent_order = {}
+    for _, ch in ipairs(queue) do
+        local pid = ch.parent_toc_index or ch.toc_index or ch.title
+        if not parent_chapter_map[pid] then
+            parent_chapter_map[pid] = {
+                title = ch.parent_title or ch.title,
+                total_parts = ch.total_parts or 1,
+                parts_completed = 0,
+                done = false,
+            }
+            table.insert(parent_order, pid)
+        elseif ch.total_parts and ch.total_parts > parent_chapter_map[pid].total_parts then
+            parent_chapter_map[pid].total_parts = ch.total_parts
+        end
+    end
+
+    local function markChapterItemComplete(item)
+        local pid = item.parent_toc_index or item.toc_index or item.title
+        local p_info = parent_chapter_map[pid]
+        if p_info then
+            p_info.parts_completed = p_info.parts_completed + 1
+            if not p_info.done and p_info.parts_completed >= p_info.total_parts then
+                p_info.done = true
+                self.active_sequential_completed_chapters = (self.active_sequential_completed_chapters or 0) + 1
+            end
+        end
+    end
+
     self.active_sequential_queue = queue
     self.active_sequential_is_manual = is_manual
     self.active_sequential_on_progress = on_progress
     self.active_sequential_on_done = on_done
     self.active_sequential_total = #queue
     self.active_sequential_completed = 0
+    self.active_sequential_total_chapters = #parent_order
+    self.active_sequential_completed_chapters = 0
     self.active_sequential_cancelled = false
+
+    local function notifyProgress()
+        if self.active_sequential_on_progress then
+            self.active_sequential_on_progress(
+                self.active_sequential_completed,
+                self.active_sequential_total,
+                self.active_sequential_completed_chapters,
+                self.active_sequential_total_chapters
+            )
+        end
+    end
+
+    local scan_mode = is_manual and "Manual full-book pre-generation" or "Horizon prefetch"
+    self:log(string.format("XRayPlugin: %s started - %d chapters (%d segments) queued.",
+        scan_mode, self.active_sequential_total_chapters, self.active_sequential_total))
 
     -- If a scan is already running, re-targeting the queue is sufficient;
     -- the running step will pick up from the new active_sequential_queue when finished.
@@ -3212,21 +4468,56 @@ function M:queueSequentialChapterScan(target_chapter_indices, is_manual, on_prog
     end
 
     self.is_sequential_scan_active = true
+    local batches_processed = 0
+    local is_anthology = self.isAnthologyMode and self:isAnthologyMode()
 
-    local function finishScan(success)
+    local function releaseSequentialSlot()
+        local done_cb = self._sequential_slot_done
+        self._sequential_slot_done = nil
+        if type(done_cb) == "function" then
+            pcall(done_cb)
+        end
+    end
+
+    local function finishScan(success, err_msg)
+        releaseSequentialSlot()
         self.is_sequential_scan_active = false
         self.active_sequential_queue = nil
         local cb = self.active_sequential_on_done
         self.active_sequential_on_done = nil
         self.active_sequential_on_progress = nil
-        if cb then cb(success) end
         if success then
-            pcall(function()
-                local cur_p = self.ui and self.ui.getCurrentPage and self.ui:getCurrentPage() or 1
-                local tot_p = self.ui and self.ui.document and self.ui.document.getPageCount and self.ui.document:getPageCount() or 1
-                local r_pct = tot_p and tot_p > 0 and math.floor((cur_p / tot_p) * 100) or 100
-                self:runPostFetchDuplicateCheck(nil, nil, r_pct, true)
-            end)
+            if self.sortTimelineByTOC and self.timeline and #self.timeline > 1 then
+                self:sortTimelineByTOC(self.timeline)
+            end
+            self:log(string.format("XRayPlugin: Sequential chapter scan complete! Processed %d of %d chapters (%d segments). Final cache: %d chars, %d locs, %d terms, %d events.",
+                self.active_sequential_completed_chapters or self.active_sequential_completed or 0,
+                self.active_sequential_total_chapters or self.active_sequential_total or 0,
+                self.active_sequential_completed or 0,
+                #(self.characters or {}), #(self.locations or {}), #(self.terms or {}), #(self.timeline or {})))
+        else
+            self:log("XRayPlugin: Sequential chapter scan halted or cancelled" .. (err_msg and (": " .. tostring(err_msg)) or "."))
+        end
+        if cb then cb(success, err_msg, batches_processed) end
+        if success then
+            if batches_processed > 0 then
+                pcall(function()
+                    local cur_p = self.ui and self.ui.getCurrentPage and self.ui:getCurrentPage() or 1
+                    local tot_p = self.ui and self.ui.document and self.ui.document.getPageCount and self.ui.document:getPageCount() or 1
+                    local r_pct = tot_p and tot_p > 0 and math.floor((cur_p / tot_p) * 100) or 100
+                    self:runPostFetchDuplicateCheck(nil, nil, r_pct, true)
+                end)
+                local settings = self.ai_helper and self.ai_helper.settings or {}
+                if self.scanBookForEntities and settings.entity_footnotes_enabled == true then
+                    UIManager:scheduleIn(0.5, function()
+                        if not self.destroyed and self.scanBookForEntities then
+                            self:scanBookForEntities()
+                        end
+                    end)
+                end
+            else
+                self:log("XRayPlugin: Sequential scan completed with 0 new batches processed; skipping post-fetch duplicate check.")
+            end
         end
     end
 
@@ -3234,18 +4525,24 @@ function M:queueSequentialChapterScan(target_chapter_indices, is_manual, on_prog
     local MAX_BATCH_CHAPTERS = 3
     local MAX_BATCH_CHARS = 45000
 
-    local function processNext()
+    local function processNext(busy_retries)
         if self.destroyed or not self.ui or not self.ui.document or self.active_sequential_cancelled then
-            finishScan(false)
+            finishScan(false, "Scan cancelled or document closed")
             return
         end
 
         local utils = require(plugin_path .. "xray_utils")
+        if not self.active_sequential_is_manual and utils and utils.isSilentNetworkAvailable and not utils:isSilentNetworkAvailable() then
+            self:log("XRayPlugin: Silent prefetch horizon paused because network route is unavailable.")
+            finishScan(false, "Network route unavailable")
+            return
+        end
+
         if utils and utils.isLowMemory and utils:isLowMemory() then
             collectgarbage("collect")
             if utils:isLowMemory() then
                 self:log("XRayPlugin: Device memory critically low, pausing sequential chapter prefetch.")
-                finishScan(false)
+                finishScan(false, "Device memory critically low")
                 return
             end
         end
@@ -3265,12 +4562,30 @@ function M:queueSequentialChapterScan(target_chapter_indices, is_manual, on_prog
             local cand_idx = candidate.toc_index or 1
             local cand_id = (candidate.title or ("Chapter " .. tostring(cand_idx))) .. "_" .. tostring(candidate.page)
 
-            if self.chapters_fetched[cand_id] then
+            local cand_already_fetched = false
+            if not force_rescan then
+                cand_already_fetched = self.chapters_fetched and self.chapters_fetched[cand_id]
+                if not cand_already_fetched and self.timeline then
+                    for _, ev in ipairs(self.timeline) do
+                        local story_match = not is_anthology or not candidate.story_id or (ev.story_id == candidate.story_id)
+                        if story_match then
+                            if (ev.chapter_index and ev.chapter_index == cand_idx) or
+                               (ev.page and candidate.page and tonumber(ev.page) == tonumber(candidate.page)) then
+                                cand_already_fetched = true
+                                self.chapters_fetched[cand_id] = true
+                                break
+                            end
+                        end
+                    end
+                end
+            end
+
+            if cand_already_fetched then
+                self:log(string.format("XRayPlugin: Skipping already-fetched chapter '%s' (p. %s).", tostring(candidate.title), tostring(candidate.page)))
                 table.remove(q, 1)
                 self.active_sequential_completed = self.active_sequential_completed + 1
-                if self.active_sequential_on_progress then
-                    self.active_sequential_on_progress(self.active_sequential_completed, self.active_sequential_total)
-                end
+                markChapterItemComplete(candidate)
+                notifyProgress()
             else
                 -- Find next chapter in TOC for bounding candidate
                 local next_chapter = nil
@@ -3282,30 +4597,53 @@ function M:queueSequentialChapterScan(target_chapter_indices, is_manual, on_prog
                     end
                 end
 
+                local doc_pages = (self.ui and self.ui.document and self.ui.document.getPageCount and self.ui.document:getPageCount())
+                local cand_end_page = candidate.end_page or (next_chapter and next_chapter.page and (next_chapter.page - 1)) or doc_pages or candidate.page
+                candidate.end_page = cand_end_page
+
                 local ch_text = ChapterAnalyzer:getSingleChapterText(self.ui, candidate, next_chapter, nil, 50000)
                 if not ch_text or #ch_text < 100 then
-                    self:log("XRayPlugin: Chapter text empty or too short, skipping: " .. tostring(candidate.title))
+                    self:log("XRayPlugin: Chapter text empty or too short (<100 chars), skipping: " .. tostring(candidate.title))
                     table.remove(q, 1)
                     self.chapters_fetched[cand_id] = true
                     self.active_sequential_completed = self.active_sequential_completed + 1
-                    if self.active_sequential_on_progress then
-                        self.active_sequential_on_progress(self.active_sequential_completed, self.active_sequential_total)
-                    end
+                    markChapterItemComplete(candidate)
+                    notifyProgress()
                 else
-                    if #batch_items > 0 and (total_batch_chars + #ch_text) > MAX_BATCH_CHARS then
-                        -- Reached character budget for this batch, process current batch first
-                        break
+                    if #batch_items > 0 then
+                        if (total_batch_chars + #ch_text) > MAX_BATCH_CHARS then
+                            -- Reached character budget for this batch, process current batch first
+                            break
+                        end
+                        if self.isAnthologyMode and self:isAnthologyMode() then
+                            local b1_st = batch_items[1].story_id
+                            local cand_st = candidate.story_id
+                            if b1_st and cand_st and b1_st ~= cand_st then
+                                -- Story boundary reached, split batch
+                                break
+                            end
+                        end
+                    end
+                    if #ch_text > 0 and self.chapter_analyzer and self.chapter_analyzer.injectPageMarkers then
+                        ch_text = self.chapter_analyzer:injectPageMarkers(ch_text, candidate.page, cand_end_page)
                     end
                     table.remove(q, 1)
                     local item_entry = {
                         title = candidate.title,
+                        parent_title = candidate.parent_title,
+                        parent_toc_index = candidate.parent_toc_index,
+                        part_index = candidate.part_index,
+                        total_parts = candidate.total_parts,
+                        is_virtual_segment = candidate.is_virtual_segment,
                         page = candidate.page,
-                        end_page = candidate.end_page,
+                        end_page = cand_end_page,
                         xpointer = candidate.xpointer,
                         toc_index = candidate.toc_index or cand_idx,
                         depth = candidate.depth,
                         unique_id = cand_id,
                         text = ch_text,
+                        story_id = candidate.story_id,
+                        story_title = candidate.story_title,
                     }
                     table.insert(batch_items, item_entry)
                     total_batch_chars = total_batch_chars + #ch_text
@@ -3322,10 +4660,17 @@ function M:queueSequentialChapterScan(target_chapter_indices, is_manual, on_prog
             return
         end
 
+        self:log(string.format("XRayPlugin: Assembling batch (%d items, %d characters total)...", #batch_items, total_batch_chars))
+        for b_idx, bi in ipairs(batch_items) do
+            self:log(string.format("XRayPlugin:   [%d/%d] '%s' (p. %s-%s, %d chars)",
+                b_idx, #batch_items, bi.title, tostring(bi.page), tostring(bi.end_page or "?"), #(bi.text or "")))
+        end
+
         local props = (self.ui and self.ui.document and self.ui.document.getProps and self.ui.document:getProps()) or {}
         local title = props.title or "Book"
         local author = props.authors or props.author or "Author"
-        local manifest = self:buildCompactEntityManifest()
+        local manifest_story_id = (self.isAnthologyMode and self:isAnthologyMode() and batch_items[1]) and batch_items[1].story_id or nil
+        local manifest = self:buildCompactEntityManifest(manifest_story_id)
 
         local prompt, err
         if #batch_items == 1 and not (self.ai_helper.prompts and self.ai_helper.prompts.batch_chapter_delta) then
@@ -3348,6 +4693,9 @@ function M:queueSequentialChapterScan(target_chapter_indices, is_manual, on_prog
             return
         end
 
+        local prompt_chars = #prompt
+        local manifest_count = (self.characters and #self.characters or 0) + (self.locations and #self.locations or 0) + (self.terms and #self.terms or 0)
+
         local req_params, req_err = self.ai_helper:buildComprehensiveRequest(nil, nil, nil, prompt)
         if not req_params then
             self:log("XRayPlugin: Failed to build comprehensive request: " .. tostring(req_err))
@@ -3365,106 +4713,171 @@ function M:queueSequentialChapterScan(target_chapter_indices, is_manual, on_prog
         local result_file = settings_xray_dir .. "/bg_delta_" .. tostring(os.time()) .. "_" .. tostring(first_idx) .. ".json"
 
         collectgarbage("step", 100)
-        local pid = self.ai_helper:makeRequestAsync(req_params, result_file)
-        if not pid then
-            self:log("XRayPlugin: Failed to start async AI request for batch starting at chapter " .. tostring(first_idx))
-            pcall(function() os.remove(result_file) end)
-            finishScan(false)
-            return
-        end
+        local doc = self.ui and self.ui.document
+        conductor.runSlot(self, {
+            task = self.active_sequential_is_manual and "sequential_scan_manual" or "horizon_prefetch_batch",
+            priority = self.active_sequential_is_manual and "foreground" or "idle_bg",
+            dedupe_key = (not self.active_sequential_is_manual) and "xray:horizon_prefetch_batch" or nil,
+            lease_s = 120,
+            subprocess = true,
+            document = doc,
+            run = function(slot_done)
+                if self.destroyed or not self.ui or self.ui.document ~= doc or self.active_sequential_cancelled then
+                    slot_done()
+                    finishScan(false, "Scan cancelled or document closed")
+                    return
+                end
+                self._sequential_slot_done = slot_done
 
-        local start_t = os.time()
-        local timeout = 300
-        local function pollResult()
-            if self.destroyed or self.active_sequential_cancelled then
-                pcall(function() os.remove(result_file) end)
-                finishScan(false)
-                return
-            end
-            local data, p_err = self.ai_helper:checkAsyncResult(result_file, pid)
-            if data == nil then
-                if os.time() - start_t < timeout then
-                    UIManager:scheduleIn(2, pollResult)
-                else
+                local pid, err_code, err_msg = self.ai_helper:makeRequestAsync(req_params, result_file)
+                if not pid then
+                    releaseSequentialSlot()
+                    if err_code == "error_busy" and (busy_retries or 0) < 15 then
+                        self:log(string.format("XRayPlugin: AI engine busy (%s), retrying batch starting at chapter %s in 2s (attempt %d/15)...",
+                            tostring(err_msg or err_code), tostring(first_idx), (busy_retries or 0) + 1))
+                        pcall(function() os.remove(result_file) end)
+                        for bi = #batch_items, 1, -1 do
+                            table.insert(q, 1, batch_items[bi])
+                        end
+                        UIManager:scheduleIn(2, function()
+                            processNext((busy_retries or 0) + 1)
+                        end)
+                        return
+                    end
+                    self:log("XRayPlugin: Failed to start async AI request for batch starting at chapter " .. tostring(first_idx) .. ": " .. tostring(err_msg or err_code))
                     pcall(function() os.remove(result_file) end)
-                    self:log("XRayPlugin: Sequential chapter scan timed out for batch starting at: " .. tostring(batch_items[1].title))
-                    finishScan(false)
+                    finishScan(false, err_msg or "Failed to start AI request")
+                    return
                 end
-            else
-                pcall(function() os.remove(result_file) end)
-                if type(data) == "table" then
-                    self.active_sequential_status = "Merging delta results..."
-                    if data.chapters and type(data.chapters) == "table" then
-                        -- Multi-chapter response
-                        for _, ch_delta in ipairs(data.chapters) do
-                            local target_item = nil
-                            local target_idx = ch_delta.chapter_index
-                            if target_idx then
-                                for _, bi in ipairs(batch_items) do
-                                    if (bi.toc_index or bi.chapter_index) == target_idx then
-                                        target_item = bi
-                                        break
-                                    end
-                                end
+
+                self:log(string.format("XRayPlugin: Prompt generated (%d chars, manifest: %d entities). Dispatched async AI request (PID %s)...",
+                    prompt_chars, manifest_count, tostring(pid)))
+                self._active_sequential_pid = pid
+
+                local start_t = os.time()
+                local last_logged_elapsed = 0
+                local timeout = 300
+                local function pollResult()
+                    if self.destroyed or self.active_sequential_cancelled then
+                        pcall(function() os.remove(result_file) end)
+                        if pid and self.ai_helper and self.ai_helper.cancelAsyncChild then
+                            self.ai_helper:cancelAsyncChild(pid)
+                        end
+                        self._active_sequential_pid = nil
+                        finishScan(false, "Pre-generation cancelled")
+                        return
+                    end
+                    local data, p_err = self.ai_helper:checkAsyncResult(result_file, pid)
+                    if data == nil then
+                        local elapsed = os.time() - start_t
+                        if elapsed > 0 and (elapsed % 15 == 0) and elapsed ~= last_logged_elapsed then
+                            last_logged_elapsed = elapsed
+                            self:log(string.format("XRayPlugin: Waiting for AI response... (%ds elapsed)", elapsed))
+                        end
+                        if elapsed < timeout then
+                            UIManager:scheduleIn(2, pollResult)
+                        else
+                            pcall(function() os.remove(result_file) end)
+                            if pid and self.ai_helper and self.ai_helper.cancelAsyncChild then
+                                self.ai_helper:cancelAsyncChild(pid)
                             end
-                            if not target_item and ch_delta.chapter_title then
-                                for _, bi in ipairs(batch_items) do
-                                    if bi.title == ch_delta.chapter_title then
-                                        target_item = bi
-                                        break
-                                    end
-                                end
-                            end
-                            target_item = target_item or batch_items[1]
-                            local resolved_idx = target_item.toc_index or target_idx or 1
-                            self:mergeSequentialChapterDelta(ch_delta, target_item, resolved_idx, true)
+                            self._active_sequential_pid = nil
+                            self:log("XRayPlugin: Sequential chapter scan timed out for batch starting at: " .. tostring(batch_items[1].title))
+                            finishScan(false, "AI request timed out")
                         end
                     else
-                        -- Single-chapter fallback response
-                        self:mergeSequentialChapterDelta(data, batch_items[1], batch_items[1].toc_index or 1, true)
-                    end
+                        pcall(function() os.remove(result_file) end)
+                        self._active_sequential_pid = nil
+                        local duration = math.max(0, os.time() - start_t)
+                        if type(data) == "table" then
+                            batches_processed = batches_processed + 1
+                            self:log(string.format("XRayPlugin: AI response received in %ds. Merging delta data...", duration))
+                            self.active_sequential_status = "Merging delta results..."
+                            if data.chapters and type(data.chapters) == "table" then
+                                -- Multi-chapter response
+                                for _, ch_delta in ipairs(data.chapters) do
+                                    local target_item = nil
+                                    local target_idx = ch_delta.chapter_index
+                                    if target_idx then
+                                        for _, bi in ipairs(batch_items) do
+                                            if (bi.toc_index or bi.chapter_index) == target_idx then
+                                                target_item = bi
+                                                break
+                                            end
+                                        end
+                                    end
+                                    if not target_item and ch_delta.chapter_title then
+                                        for _, bi in ipairs(batch_items) do
+                                            if bi.title == ch_delta.chapter_title then
+                                                target_item = bi
+                                                break
+                                            end
+                                        end
+                                    end
+                                    target_item = target_item or batch_items[1]
+                                    local resolved_idx = target_item.toc_index or target_idx or 1
+                                    self:mergeSequentialChapterDelta(ch_delta, target_item, resolved_idx, true)
+                                end
+                            else
+                                -- Single-chapter fallback response
+                                self:mergeSequentialChapterDelta(data, batch_items[1], batch_items[1].toc_index or 1, true)
+                            end
 
-                    self:checkpointHorizonScan()
-                    collectgarbage("step", 200)
+                            self:checkpointHorizonScan()
+                            collectgarbage("step", 200)
 
-                    for _, bi in ipairs(batch_items) do
-                        self.chapters_fetched[bi.unique_id] = true
-                        self.active_sequential_completed = self.active_sequential_completed + 1
-                    end
-                    self.active_sequential_status = "Batch completed. Pacing..."
-                    if self.active_sequential_on_progress then
-                        self.active_sequential_on_progress(self.active_sequential_completed, self.active_sequential_total)
-                    end
+                            for _, bi in ipairs(batch_items) do
+                                self.chapters_fetched[bi.unique_id] = true
+                                self.active_sequential_completed = self.active_sequential_completed + 1
+                                markChapterItemComplete(bi)
+                            end
+                            self.active_sequential_status = "Batch completed. Pacing..."
+                            notifyProgress()
 
-                    -- 3s pacing cooldown between batches to prevent rate limits (HTTP 429)
-                    UIManager:scheduleIn(3, processNext)
-                else
-                    local retry_count = batch_items._retries or 0
-                    if retry_count < 2 then
-                        batch_items._retries = retry_count + 1
-                        self:log(string.format("XRayPlugin: Batch failed (%s). Re-queuing to retry in 5s (attempt %d/2)...", tostring(p_err), retry_count + 1))
-                        self.active_sequential_status = string.format("Temporary error (%s). Retrying in 5s...", tostring(p_err))
-                        for i = #batch_items, 1, -1 do
-                            table.insert(q, 1, batch_items[i])
+                            self:log(string.format("XRayPlugin: Batch completed (%d/%d chapters, %d/%d segments). Pacing cooldown: waiting 3s before next batch...",
+                                self.active_sequential_completed_chapters or self.active_sequential_completed,
+                                self.active_sequential_total_chapters or self.active_sequential_total,
+                                self.active_sequential_completed,
+                                self.active_sequential_total))
+
+                            releaseSequentialSlot()
+                            -- 3s pacing cooldown between batches to prevent rate limits (HTTP 429)
+                            UIManager:scheduleIn(3, processNext)
+                        else
+                            releaseSequentialSlot()
+                            local retry_count = batch_items._retries or 0
+                            if retry_count < 2 then
+                                batch_items._retries = retry_count + 1
+                                self:log(string.format("XRayPlugin: Batch failed (%s). Re-queuing to retry in 5s (attempt %d/2)...", tostring(p_err), retry_count + 1))
+                                self.active_sequential_status = string.format("Temporary error (%s). Retrying in 5s...", tostring(p_err))
+                                for i = #batch_items, 1, -1 do
+                                    table.insert(q, 1, batch_items[i])
+                                end
+                                UIManager:scheduleIn(5, processNext)
+                            else
+                                self:log(string.format("XRayPlugin: Batch failed after %d retries (%s). Advancing queue.", retry_count, tostring(p_err)))
+                                self.active_sequential_status = "Batch skipped after repeated errors. Advancing..."
+                                for _, bi in ipairs(batch_items) do
+                                    self.chapters_fetched[bi.unique_id] = true
+                                    self.active_sequential_completed = self.active_sequential_completed + 1
+                                    markChapterItemComplete(bi)
+                                end
+                                notifyProgress()
+                                UIManager:scheduleIn(3, processNext)
+                            end
                         end
-                        UIManager:scheduleIn(5, processNext)
-                    else
-                        self:log(string.format("XRayPlugin: Batch failed after %d retries (%s). Advancing queue.", retry_count, tostring(p_err)))
-                        self.active_sequential_status = "Batch skipped after repeated errors. Advancing..."
-                        for _, bi in ipairs(batch_items) do
-                            self.chapters_fetched[bi.unique_id] = true
-                            self.active_sequential_completed = self.active_sequential_completed + 1
-                        end
-                        if self.active_sequential_on_progress then
-                            self.active_sequential_on_progress(self.active_sequential_completed, self.active_sequential_total)
-                        end
-                        UIManager:scheduleIn(3, processNext)
                     end
                 end
-            end
-        end
 
-        UIManager:scheduleIn(2, pollResult)
+                UIManager:scheduleIn(2, pollResult)
+            end,
+            cancel = function()
+                self:cancelSequentialChapterScan()
+            end,
+            on_rejected = function(reason)
+                finishScan(false, "Conductor deferred: " .. tostring(reason))
+            end,
+        })
     end
 
     processNext()
@@ -3472,6 +4885,15 @@ end
 
 function M:cancelSequentialChapterScan()
     self.active_sequential_cancelled = true
+    local done_cb = self._sequential_slot_done
+    self._sequential_slot_done = nil
+    if type(done_cb) == "function" then
+        pcall(done_cb)
+    end
+    if self._active_sequential_pid and self.ai_helper and self.ai_helper.cancelAsyncChild then
+        self.ai_helper:cancelAsyncChild(self._active_sequential_pid)
+    end
+    self._active_sequential_pid = nil
     self.active_sequential_queue = nil
     self.active_sequential_current_batch = nil
     self.active_sequential_batch_start_time = nil

@@ -17,6 +17,9 @@ msgstr "AI Fetch Complete!"
 msgid "ai_key_required"
 msgstr "An AI API key is required."
 
+msgid "ai_link_confirm_title"
+msgstr "Same entity in another story?"
+
 msgid "ai_merge_confirm_title"
 msgstr "AI Duplicate Detected"
 
@@ -28,6 +31,15 @@ msgstr "AI Scan"
 
 msgid "ai_scanning_duplicates"
 msgstr "AI is scanning for duplicates..."
+
+msgid "anthology_detected_status"
+msgstr "Currently active: Anthology Mode (%d stories detected)"
+
+msgid "anthology_other_entities_header"
+msgstr "Other Entities"
+
+msgid "anthology_this_story_header"
+msgstr "This story"
 
 msgid "ask_later"
 msgstr "Ask Later"
@@ -111,7 +123,10 @@ msgid "book_mode_saved"
 msgstr "Book mode saved!"
 
 msgid "book_type_about"
-msgstr "The Book Type determines which AI extraction strategy is used.\n\n[B]• Fiction:[/B] Focuses on characters, timeline, and world-building terms (factions, spells, lore, etc.).\n[B]• Non-Fiction:[/B] Focuses on technical terms, concepts, and historical figures.\n\n[B]Auto-Detect[/B] will let the AI decide after the [B]first[/B] fetch.\n\n[B]Note:[/B] This setting is saved [B]per book[/B]. A custom choice overrides default auto-detection or global settings."
+msgstr "The Book Type determines which AI extraction strategy is used.\n\n[B]• Fiction:[/B] Focuses on characters, timeline, and world-building terms (factions, spells, lore, etc.).\n[B]• Non-Fiction:[/B] Focuses on technical terms, concepts, and historical figures.\n[B]• Anthology/Short Stories:[/B] Scopes AI extraction, entity lists, and duplicate merging to each individual story based on the Table of Contents.\n\n[B]Auto-Detect[/B] will let the AI decide after the [B]first[/B] fetch.\n\n[B]Note:[/B] This setting is saved [B]per book[/B]. A custom choice overrides default auto-detection or global settings."
+
+msgid "book_type_anthology"
+msgstr "Anthology/Short Stories"
 
 msgid "book_type_auto"
 msgstr "Auto-Detect"
@@ -121,6 +136,9 @@ msgstr "Fiction"
 
 msgid "book_type_nonfiction"
 msgstr "Non-Fiction"
+
+msgid "book_type_redetect"
+msgstr "Re-detect Anthology Structure"
 
 msgid "btn_clear_key"
 msgstr "Clear Key"
@@ -173,6 +191,9 @@ msgstr "SET"
 msgid "confirm"
 msgstr "Confirm"
 
+msgid "confirm_anthology_omnibus"
+msgstr "This book appears to be a multi-novel omnibus. Would you like to enable Anthology Mode (separating characters and locations by novel)?"
+
 msgid "confirm_clear_all_keys"
 msgstr "Are you sure you want to clear all configured API keys and custom endpoints?\n\nThis will remove all saved keys from this device."
 
@@ -181,9 +202,6 @@ msgstr "Clear the configured API key for %s?"
 
 msgid "continue_in_background"
 msgstr "Close"
-
-msgid "current_language"
-msgstr "en"
 
 msgid "current_mode"
 msgstr "Current: "
@@ -245,14 +263,83 @@ msgstr "Document unavailable"
 msgid "dont_ask_again"
 msgstr "Don't ask again"
 
+msgid "entity_bionic_note_full"
+msgstr "Bionic Reading splits words across inline formatting tags, which is not compatible with entity underlines.\n\nUse a fast font instead for best performance."
+
+msgid "entity_bionic_note_menu"
+msgstr "Note: Not compatible with Bionic Reading"
+
+msgid "entity_cache_refreshing_menu"
+msgstr "Using cached underlines, refreshing…"
+
+msgid "entity_cat_characters"
+msgstr "Characters"
+
+msgid "entity_cat_historical_figures"
+msgstr "Historical Figures"
+
+msgid "entity_cat_locations"
+msgstr "Locations"
+
+msgid "entity_cat_terms"
+msgstr "Terms"
+
+msgid "entity_footnotes_enabled"
+msgstr "Enable Entity Underlining"
+
 msgid "entity_label_characters"
 msgstr "characters"
 
 msgid "entity_label_locations"
 msgstr "locations"
 
+msgid "entity_manual_scan_button"
+msgstr "Scan/Rescan"
+
+msgid "entity_mention_mode_all"
+msgstr "All Mentions per Page"
+
+msgid "entity_mention_mode_first"
+msgstr "First Mention per Page Only"
+
+msgid "entity_mention_mode_title"
+msgstr "Mention Display Mode"
+
+msgid "entity_new_feature_desc"
+msgstr "X-Ray can underline characters, historical figures, locations, and terms in your books. Tap any underlined name for an instant description popup without leaving your page.\n\nCustomizable in settings: underline style, popup type (tooltip bubble or bottom panel), mentions frequency, and entity categories.\n\nNote: Bionic Reading is not compatible with entity underlines; use a fast font instead."
+
+msgid "entity_new_feature_enable"
+msgstr "Enable Underlining"
+
+msgid "entity_new_feature_keep_disabled"
+msgstr "Keep Disabled"
+
+msgid "entity_new_feature_title"
+msgstr "Entity Underlining"
+
+msgid "entity_no_description"
+msgstr "No description available yet."
+
 msgid "entity_not_found"
 msgstr "'%s' was not found as a character or location."
+
+msgid "entity_popup_style_footnote"
+msgstr "Footnote Panel (Full Actions)"
+
+msgid "entity_popup_style_title"
+msgstr "Popup Display Style"
+
+msgid "entity_popup_style_tooltip"
+msgstr "Compact Tooltip (Bubble)"
+
+msgid "entity_scanning_book"
+msgstr "Scanning book for underlines..."
+
+msgid "entity_scanning_title"
+msgstr "X-Ray: Entity Underlining"
+
+msgid "entity_style_settings"
+msgstr "Style & Underline Settings"
 
 msgid "entity_type_character"
 msgstr "Character"
@@ -384,10 +471,10 @@ msgid "fetch_successful"
 msgstr "Fetch successful"
 
 msgid "fetching_ai"
-msgstr "Fetching X-Ray..."
+msgstr "Fetching from %s..."
 
 msgid "fetching_author"
-msgstr "Fetching Author..."
+msgstr "Fetching author info from %s..."
 
 msgid "fetching_series_context"
 msgstr "Fetching series context: Book %d of %d…"
@@ -406,6 +493,9 @@ msgstr "Full Book Mode"
 
 msgid "gemini_key_hint"
 msgstr "Enter your free Gemini key from Google AI Studio (starts with AQ. or AIzaSy...):"
+
+msgid "highlight_menu_btn"
+msgstr "Highlight Menu"
 
 msgid "horizon_1"
 msgstr "1 Chapter Ahead"
@@ -465,7 +555,7 @@ msgid "img_tab_series"
 msgstr "Series"
 
 msgid "img_untitled"
-msgstr "Image"
+msgstr "Untitled"
 
 msgid "import_file_not_found"
 msgstr "No xray_key.txt file found in storage root or settings directory."
@@ -532,6 +622,15 @@ msgstr "Language changed."
 
 msgid "later"
 msgstr "Later"
+
+msgid "link_button"
+msgstr "Link"
+
+msgid "link_same_as_label"
+msgstr "SAME AS"
+
+msgid "link_this_story_label"
+msgstr "THIS STORY"
 
 msgid "linked_entries"
 msgstr "Linked Entries"
@@ -716,6 +815,12 @@ msgstr "Display & UI Settings"
 msgid "menu_enter_custom_model"
 msgstr "Enter custom model..."
 
+msgid "menu_entity_categories"
+msgstr "Entity Categories"
+
+msgid "menu_entity_footnotes"
+msgstr "Entity Underlining"
+
 msgid "menu_entity_ui_mode"
 msgstr "Entity Description Style"
 
@@ -805,6 +910,9 @@ msgstr "Cloud Relay (Recommended — works anywhere)"
 
 msgid "menu_setup_local"
 msgstr "Local Wi-Fi (Offline LAN)"
+
+msgid "menu_story_toc_depth"
+msgstr "Anthology Story ToC Level"
 
 msgid "menu_terms"
 msgstr "Glossary"
@@ -977,11 +1085,8 @@ msgstr "Story Arc"
 msgid "paste_clipboard_confirm"
 msgstr "Use the API key found in clipboard for %s?"
 
-msgid "path"
-msgstr "plugins/xray.koplugin"
-
 msgid "pending_duplicates_prompt"
-msgstr "AI found %d possible duplicate location(s) from the last fetch. Review now?"
+msgstr "AI found %d possible duplicate(s) from the last fetch. Review now?"
 
 msgid "picker_cover_view"
 msgstr "Covers"
@@ -1024,6 +1129,9 @@ msgstr "Pre-generate upcoming chapters in the background while online, keeping d
 
 msgid "pregenerate_confirm_text"
 msgstr "This will sequentially scan and analyze all %d chapters in the background. Newly discovered character states, locations, and glossary terms will remain spoiler-free until you reach them.\n\nContinue?"
+
+msgid "pregeneration_already_up_to_date"
+msgstr "All chapters are already up to date."
 
 msgid "pregeneration_complete"
 msgstr "Pre-generation complete!"
@@ -1076,17 +1184,23 @@ msgstr "Rebuild X-Ray Data"
 msgid "refresh"
 msgstr "Refresh"
 
+msgid "regenerate_all"
+msgstr "Re-generate All"
+
 msgid "reject_pair"
 msgstr "Reject"
 
 msgid "relookup_button"
 msgstr "Re-lookup '%s'"
 
+msgid "resume_remaining"
+msgstr "Resume (%d remaining)"
+
 msgid "review"
 msgstr "Review"
 
 msgid "save"
-msgstr "Save"
+msgstr "Save Series"
 
 msgid "search"
 msgstr "search"
@@ -1181,8 +1295,26 @@ msgstr "Stop"
 msgid "stop_pregeneration"
 msgstr "Stop Pre-generation"
 
+msgid "story_recurring_pill"
+msgstr "Recurring"
+
+msgid "story_toc_depth_1"
+msgstr "Level 1 (Top-Level Entries)"
+
+msgid "story_toc_depth_2"
+msgstr "Level 2 (Under Parts / Volumes)"
+
+msgid "story_toc_depth_3"
+msgstr "Level 3"
+
+msgid "story_toc_depth_auto"
+msgstr "Auto-Detect (Recommended)"
+
+msgid "story_toc_depth_desc"
+msgstr "Select which Table of Contents level represents individual stories:"
+
 msgid "term_not_found"
-msgstr "Term not found."
+msgstr "No term found matching '%s'"
 
 msgid "testing_api_keys"
 msgstr "Testing API key connections..."
@@ -1306,6 +1438,15 @@ msgstr "Medium"
 
 msgid "unit_manual_scan_button"
 msgstr "Scan/Rescan"
+
+msgid "unit_scan_cancelled"
+msgstr "Unit scan cancelled"
+
+msgid "unit_scan_running_menu"
+msgstr "Scanning…"
+
+msgid "unit_scan_waiting_fetch"
+msgstr "Unit scan will start after the X-Ray fetch finishes."
 
 msgid "unit_scan_written_disabled"
 msgstr "Disabled"
@@ -1439,9 +1580,6 @@ msgstr "What's new:"
 msgid "updating_ai"
 msgstr "Updating X-Ray..."
 
-msgid "val"
-msgstr "???"
-
 msgid "validate_keys_title"
 msgstr "API Key Status & Validation"
 
@@ -1529,8 +1667,14 @@ msgstr "WELCOME TO X-RAY"
 msgid "xray_disabled_label"
 msgstr "Disabled"
 
-msgid "xray_enabled_label"
-msgstr "Enabled"
+msgid "xray_mode_about"
+msgstr "Controls how X-Ray integrates with text selection while reading:\n\n• [B]Button in Menu:[/B] Adds an 'X-Ray' button to KOReader's dictionary and highlight menus.\n• [B]Auto-Popup on Highlight:[/B] Immediately opens X-Ray when you select a word or name that has X-Ray data, skipping the highlight menu. If no X-Ray data matches, the regular menu is shown. Use the 'Highlight Menu' button inside the popup anytime to highlight or look up the word in the dictionary.\n• [B]Disabled:[/B] Hides in-text X-Ray lookup buttons."
+
+msgid "xray_mode_auto_popup_label"
+msgstr "Auto-Popup on Highlight"
+
+msgid "xray_mode_button_label"
+msgstr "Button in Menu (Default)"
 
 msgid "xray_mode_desc"
 msgstr "Adds an 'X-Ray' button to dictionary and selection menus for instant lookups."

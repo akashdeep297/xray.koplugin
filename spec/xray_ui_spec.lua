@@ -389,6 +389,7 @@ describe("xray_ui", function()
             -- Mock NetworkMgr
             package.loaded["ui/network/manager"] = {
                 isConnected = function() return true end,
+                hasDefaultRoute = function() return true end,
                 isOnline = function() return true end
             }
             -- Mock series manager detectSeries
@@ -423,6 +424,7 @@ describe("xray_ui", function()
             -- Mock NetworkMgr
             package.loaded["ui/network/manager"] = {
                 isConnected = function() return true end,
+                hasDefaultRoute = function() return true end,
                 isOnline = function() return true end
             }
             -- Mock series manager detectSeries
@@ -495,6 +497,30 @@ describe("xray_ui", function()
             -- Verify no popup prompt shown because it was merged automatically offline
             local last = _G.ui_tracker.last_shown
             assert.is_nil(last)
+        end)
+
+        it("should never invoke isOnline during checkSeriesContext", function()
+            local online_called = false
+            package.loaded["ui/network/manager"] = {
+                isConnected = function() return true end,
+                hasDefaultRoute = function() return true end,
+                isOnline = function()
+                    online_called = true
+                    error("isOnline should not be called!")
+                end
+            }
+            plugin.series_manager = {
+                detectSeries = function()
+                    return { name = "Mistborn", index = 2, slug = "mistborn" }
+                end
+            }
+            plugin.ai_helper = {
+                settings = { series_context_enabled = true }
+            }
+            plugin.book_data = {}
+
+            plugin:checkSeriesContext()
+            assert.is_false(online_called)
         end)
     end)
 
@@ -1066,7 +1092,8 @@ describe("xray_ui", function()
             local searched = {}
             for _, pat in ipairs(word_patterns) do
                 assert.is_true(#pat < 4000)
-                for alias in pat:gmatch("[^|()]+") do
+                local norm_pat = pat:gsub("%[\\s\194\183%]%+", "\\s+")
+                for alias in norm_pat:gmatch("[^|()]+") do
                     searched[alias] = true
                 end
             end
@@ -1802,9 +1829,9 @@ describe("xray_ui", function()
             end
             f:close()
 
-            -- Signature version u1 + rule fingerprint + settings categories + 2 entries
+            -- Signature version u3 + rule fingerprint + settings categories + 2 entries
             assert.are.equal(3, #lines)
-            assert.is_true(lines[1]:find("^u1:") ~= nil)
+            assert.is_true(lines[1]:find("^u[123]:") ~= nil)
             assert.are.equal("xp_1\txp_2\t10 cm\t3.94 inches\tlength", lines[2])
             assert.are.equal("xp_3\txp_4\t100 kg\t220.46  lb\tweight", lines[3])
 
@@ -1897,12 +1924,16 @@ describe("xray_ui", function()
             assert.is_not_nil(deepseek_item)
 
             local gemini_menu = gemini_item.sub_item_table_func()
-            assert.is_not_nil(gemini_menu[1].text:find("gemini%-3%.8%-flash"))
-            assert.is_not_nil(gemini_menu[2].text:find("gemini%-3%.6%-flash"))
+            assert.is_not_nil(gemini_menu[1].text:find("gemini%-4%-hydrogen"))
+            assert.is_not_nil(gemini_menu[2].text:find("gemini%-3%.8%-flash"))
+            assert.is_not_nil(gemini_menu[3].text:find("gemini%-3%.6%-flash"))
+            local found_argon = false
             for _, item in ipairs(gemini_menu) do
+                if item.text:find("gemini%-4%-argon") then found_argon = true end
                 assert.is_nil(item.text:match("gemini%-3%.7%-flash$"))
                 assert.is_nil(item.text:match("gemini%-3%.5%-flash$"))
             end
+            assert.is_true(found_argon)
 
             local chatgpt_menu = chatgpt_item.sub_item_table_func()
             assert.is_not_nil(chatgpt_menu[1].text:find("gpt%-6%-luna"))
@@ -3491,6 +3522,145 @@ describe("xray_ui", function()
             assert.are.equal(0, #plugin.characters)
             assert.is_true(fetch_called)
         end)
+
+        it("confirmAndRebuildXRay includes prompt body text in ButtonDialog title", function()
+            plugin:confirmAndRebuildXRay()
+            local last = _G.ui_tracker.last_shown
+            assert.is_not_nil(last)
+            assert.truthy(last.title:find("rebuild_confirm_title"))
+            assert.truthy(last.title:find("rebuild_confirm_text"))
+        end)
+
+        it("startFullBookPreGeneration shows status dialog with full progress details in title when scan is active", function()
+            plugin.isSequentialChapterScanActive = function() return true end
+            plugin.is_sequential_scan_active = true
+            plugin.active_sequential_completed_chapters = 3
+            plugin.active_sequential_total_chapters = 26
+            plugin.active_sequential_completed = 5
+            plugin.active_sequential_total = 30
+            plugin.active_sequential_batch = { { title = "Sol 6", parent_title = "Chapter 6", is_virtual_segment = true, part_index = 1, total_parts = 2, parent_toc_index = 6 } }
+            plugin.active_sequential_status = "Waiting for AI response..."
+            plugin.active_sequential_batch_start_time = os.time() - 15
+
+            plugin:startFullBookPreGeneration()
+
+            local last = _G.ui_tracker.last_shown
+            assert.is_not_nil(last)
+            assert.are.equal("ButtonDialog", last.type)
+            assert.truthy(last.title:find("menu_pregenerate_book"))
+            assert.truthy(last.title:find("Chapter 3 of 26"))
+            assert.truthy(last.title:find("5 of 30 segments"))
+            assert.truthy(last.title:find("Ch. 6: Chapter 6 (Part 1/2)", 1, true))
+            assert.truthy(last.title:find("Waiting for AI response..."))
+            assert.truthy(last.title:find("elapsed"))
+
+            -- Check buttons: Stop, Refresh, Close
+            assert.are.equal(1, #last.buttons)
+            assert.are.equal(3, #last.buttons[1])
+            assert.are.equal("stop_pregeneration", last.buttons[1][1].text)
+            assert.are.equal("refresh", last.buttons[1][2].text)
+            assert.are.equal("continue_in_background", last.buttons[1][3].text)
+        end)
+
+        it("startFullBookPreGeneration shows confirmation dialog with prompt text in title when idle", function()
+            plugin.isSequentialChapterScanActive = function() return false end
+            plugin.is_sequential_scan_active = false
+            plugin.ui = {
+                document = {
+                    getToc = function()
+                        return {
+                            { title = "Chapter 1", page = 1 },
+                            { title = "Chapter 2", page = 10 },
+                        }
+                    end,
+                    getPageCount = function() return 20 end,
+                }
+            }
+
+            plugin:startFullBookPreGeneration()
+
+            local last = _G.ui_tracker.last_shown
+            assert.is_not_nil(last)
+            assert.are.equal("ButtonDialog", last.type)
+            assert.truthy(last.title:find("menu_pregenerate_book"))
+            assert.truthy(last.title:find("pregenerate_confirm_text"))
+        end)
+
+        it("startFullBookPreGeneration offers Re-generate All when all chapters are already fetched", function()
+            plugin.isSequentialChapterScanActive = function() return false end
+            plugin.is_sequential_scan_active = false
+            plugin.ui = {
+                document = {
+                    getToc = function()
+                        return {
+                            { title = "Chapter 1", page = 1 },
+                            { title = "Chapter 2", page = 10 },
+                        }
+                    end,
+                    getPageCount = function() return 20 end,
+                }
+            }
+            plugin.chapters_fetched = {
+                ["Chapter 1_1"] = true,
+                ["Chapter 2_10"] = true,
+            }
+
+            plugin:startFullBookPreGeneration()
+
+            local last = _G.ui_tracker.last_shown
+            assert.is_not_nil(last)
+            assert.are.equal("ButtonDialog", last.type)
+            assert.truthy(last.title:find("already been scanned"))
+            assert.truthy(last.title:find("re%-generate the entire book from scratch"))
+
+            -- Check buttons include Re-generate All
+            local found_regen = false
+            for _, row in ipairs(last.buttons or {}) do
+                for _, btn in ipairs(row) do
+                    if btn.text and (btn.text == "regenerate_all" or btn.text:find("Re%-generate All")) then
+                        found_regen = true
+                    end
+                end
+            end
+            assert.is_true(found_regen)
+        end)
+
+        it("startFullBookPreGeneration offers Resume and Re-generate All when partially fetched", function()
+            plugin.isSequentialChapterScanActive = function() return false end
+            plugin.is_sequential_scan_active = false
+            plugin.ui = {
+                document = {
+                    getToc = function()
+                        return {
+                            { title = "Chapter 1", page = 1 },
+                            { title = "Chapter 2", page = 10 },
+                        }
+                    end,
+                    getPageCount = function() return 20 end,
+                }
+            }
+            plugin.chapters_fetched = {
+                ["Chapter 1_1"] = true,
+            }
+
+            plugin:startFullBookPreGeneration()
+
+            local last = _G.ui_tracker.last_shown
+            assert.is_not_nil(last)
+            assert.are.equal("ButtonDialog", last.type)
+            assert.truthy(last.title:find("1 remaining"))
+
+            local found_resume = false
+            local found_regen = false
+            for _, row in ipairs(last.buttons or {}) do
+                for _, btn in ipairs(row) do
+                    if btn.text and (btn.text == "resume_remaining" or btn.text:find("Resume")) then found_resume = true end
+                    if btn.text and (btn.text == "regenerate_all" or btn.text:find("Re%-generate All")) then found_regen = true end
+                end
+            end
+            assert.is_true(found_resume)
+            assert.is_true(found_regen)
+        end)
     end)
     describe("showSeriesContextPrompt", function()
         local loc_xray = require("localization_xray")
@@ -3514,6 +3684,61 @@ describe("xray_ui", function()
             local title = promptTitle("'%2$s' %1$d. kötete. Betölti az előző %3$d könyv összefoglalóját?")
             assert.truthy(title:find("'The Wandering Inn' 2.5. kötete", 1, true))
             assert.truthy(title:find("előző 3 könyv", 1, true))
+        end)
+    end)
+
+    describe("findRelatedEntities explicit links", function()
+        it("resolves string and spoiler-gated object links even when not mentioned in description", function()
+            plugin.ai_helper = { settings = { spoiler_setting = "spoiler_free" } }
+            plugin.getCurrentDocPage = function() return 20 end
+            plugin.getCurrentChapterIndex = function() return 2 end
+
+            local alice = {
+                name = "Alice",
+                description = "A quiet archivist.",
+                links = {
+                    "Bob",
+                    { name = "Secret Lair", visible_from = { chapter_index = 5 } },
+                    { name = "Library", visible_from = { chapter_index = 1 } },
+                },
+            }
+            plugin.characters = {
+                alice,
+                { name = "Bob", description = "Alice's brother." },
+            }
+            plugin.locations = {
+                { name = "Library", description = "Old stone library." },
+                { name = "Secret Lair", description = "Hidden base." },
+            }
+            plugin.historical_figures = {}
+            plugin.terms = {}
+
+            local related = plugin:findRelatedEntities("", "Alice", alice)
+            assert.are.equal(2, #related)
+            local names = {}
+            for _, r in ipairs(related) do names[r.item.name] = true end
+            assert.is_true(names["Bob"])
+            assert.is_true(names["Library"])
+            assert.is_nil(names["Secret Lair"])
+        end)
+
+        it("deduplicates explicit links with text-matched entities", function()
+            local alice = {
+                name = "Alice",
+                description = "Works closely with Bob.",
+                links = { "Bob" },
+            }
+            plugin.characters = {
+                alice,
+                { name = "Bob", description = "Partner." },
+            }
+            plugin.locations = {}
+            plugin.historical_figures = {}
+            plugin.terms = {}
+
+            local related = plugin:findRelatedEntities(alice.description, "Alice", alice)
+            assert.are.equal(1, #related)
+            assert.are.equal("Bob", related[1].item.name)
         end)
     end)
 end)

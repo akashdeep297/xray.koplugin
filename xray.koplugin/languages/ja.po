@@ -21,6 +21,10 @@ msgstr "AIデータの取得が完了しました！"
 msgid "ai_key_required"
 msgstr "AI APIキーが必要です。"
 
+# en-hash: a4e9e2c65cde081ec09ea25662b87feb
+msgid "ai_link_confirm_title"
+msgstr "別のストーリーに同じ実体がありますか？"
+
 # en-hash: ba33be58a8b8f658193f4b86c5e05b71
 msgid "ai_merge_confirm_title"
 msgstr "AIによる重複の検出"
@@ -36,6 +40,18 @@ msgstr "AIスキャン"
 # en-hash: aeb5711552b5cd7ae34cc3c3393052f8
 msgid "ai_scanning_duplicates"
 msgstr "AIが重複をスキャンしています..."
+
+# en-hash: 92bf6045d6ab18f624a09ab3db94e6e8
+msgid "anthology_detected_status"
+msgstr "有効: アンソロジーモード (%d 個の物語を検出)"
+
+# en-hash: 081e6ad774c306966efd2fc06ef87ca3
+msgid "anthology_other_entities_header"
+msgstr "その他のエンティティ"
+
+# en-hash: eeee17da3225436bc4496e9e65d9ced5
+msgid "anthology_this_story_header"
+msgstr "この物語"
 
 # en-hash: ad608bec35300c1dbb0180723f2f6b9f
 msgid "ask_later"
@@ -145,9 +161,13 @@ msgstr "ノンフィクション"
 msgid "book_mode_saved"
 msgstr "本の種類を保存しました！"
 
-# en-hash: 9ea3cd79552afa39d886f96f4b101991
+# en-hash: ba510a2750d6c96af65ce56392f03d5b
 msgid "book_type_about"
-msgstr "「本の種類」により、AIによる抽出戦略が決定されます。\n\n[B]• フィクション:[/B] 登場人物、時系列、世界観の設定（派閥、呪文、伝承など）に焦点を当てます。\n[B]• ノンフィクション:[/B] 専門用語、概念、歴史上の人物に焦点を当てます。\n\n[B]自動検出[/B]に設定すると、[B]初回[/B]のデータ取得後にAIが判断します。\n\n[B]注意:[/B] この設定は[B]本ごと[/B]に保存されます。手動で選択すると、デフォルトの自動検出やグローバル設定よりも優先されます。"
+msgstr "書籍タイプによって、AI抽出戦略が決定されます。\n\n[B]• フィクション:[/B] キャラクター、タイムライン、世界観設定（勢力、魔法、伝承など）に焦点を当てます。\n[B]• ノンフィクション:[/B] 専門用語、概念、歴史上の人物に焦点を当てます。\n[B]• アンソロジー/短編集:[/B] 目次に基づいて、各ストーリーごとにAI抽出、エンティティリスト、重複排除の範囲を限定します。\n\n[B]自動検出[/B]を使用すると、[B]最初[/B]の取得後にAIが判断します。\n\n[B]注:[/B] この設定は[B]書籍ごと[/B]に保存されます。カスタム選択は、デフォルトの自動検出やグローバル設定よりも優先されます。"
+
+# en-hash: 599cc5358bc649fda4a6e722366d9f3a
+msgid "book_type_anthology"
+msgstr "アンソロジー/短編集"
 
 # en-hash: e67731741de13a0fcd235ea7630e8ebc
 msgid "book_type_auto"
@@ -160,6 +180,10 @@ msgstr "フィクション"
 # en-hash: 314bf1da631aba7851556f01b79c3fef
 msgid "book_type_nonfiction"
 msgstr "ノンフィクション"
+
+# en-hash: c02ca3d96fc7a1ba9384baf7ec55ba54
+msgid "book_type_redetect"
+msgstr "アンソロジー構造を再検出"
 
 # en-hash: 7deeb207a3f824e059410b7f6f118e60
 msgid "btn_clear_key"
@@ -229,6 +253,10 @@ msgstr "設定済み"
 msgid "confirm"
 msgstr "確認"
 
+# en-hash: b59432f3e47e0715eaed12d828c25efb
+msgid "confirm_anthology_omnibus"
+msgstr "この本は複数の小説をまとめたオムニバスのようです。アンソロジーモード（小説ごとに登場人物と場所を分離）を有効にしますか？"
+
 # en-hash: af56aa659f5ec4ce42bb02c3b75dd111
 msgid "confirm_clear_all_keys"
 msgstr "設定されているすべてのAPIキーおよびカスタムエンドポイントをクリアしてもよろしいですか？\n\nこれにより、この端末に保存されているすべてのキーが削除されます。"
@@ -240,10 +268,6 @@ msgstr "%s の設定済みAPIキーを削除しますか？"
 # en-hash: d3d2e617335f08df83599665eef8a418
 msgid "continue_in_background"
 msgstr "閉じる"
-
-# en-hash: 9cfefed8fb9497baa5cd519d7d2bb5d7
-msgid "current_language"
-msgstr "ja"
 
 # en-hash: 97b9ad7336ac722cf16044cf603bfe10
 msgid "current_mode"
@@ -325,6 +349,38 @@ msgstr "ドキュメントは利用できません"
 msgid "dont_ask_again"
 msgstr "次回から表示しない"
 
+# en-hash: ac85b245abd78e8e8c6b73405ab9e6e2
+msgid "entity_bionic_note_full"
+msgstr "Bionic Readingはインラインのフォーマットタグをまたいで単語を分割するため、エンティティの下線と互換性がありません。\n\n最適なパフォーマンスを得るには、代わりに高速なフォントを使用してください。"
+
+# en-hash: 93c29cefa5c33d79b352bbf0caa1b6cc
+msgid "entity_bionic_note_menu"
+msgstr "注：バイオニック・リーディングとは互換性がありません"
+
+# en-hash: 5be72f3e715f611fe47bd980268ba9e9
+msgid "entity_cache_refreshing_menu"
+msgstr "キャッシュされた下線を使用中、更新中…"
+
+# en-hash: 994d06622c761cbceb384fd10a0b53f3
+msgid "entity_cat_characters"
+msgstr "登場人物"
+
+# en-hash: 60b01aa51c38e7a952d2760bf1584915
+msgid "entity_cat_historical_figures"
+msgstr "歴史上の人物"
+
+# en-hash: eebd338ddbd547e41e4a1296de82963a
+msgid "entity_cat_locations"
+msgstr "場所"
+
+# en-hash: 6f1bf85c9ebb3c7fa26251e1e335e032
+msgid "entity_cat_terms"
+msgstr "用語"
+
+# en-hash: 7f8d44e56b29adc0723f9a93b50f757f
+msgid "entity_footnotes_enabled"
+msgstr "エンティティ脚注を有効化"
+
 # en-hash: 2593c7ce3ff937293feb1e61c152e551
 msgid "entity_label_characters"
 msgstr "キャラクター"
@@ -333,9 +389,69 @@ msgstr "キャラクター"
 msgid "entity_label_locations"
 msgstr "場所"
 
+# en-hash: 2e507ae5d58861d457e684dfe05b9593
+msgid "entity_manual_scan_button"
+msgstr "スキャン/再スキャン"
+
+# en-hash: 36324dd0d3b8f85672997ee73d97df2c
+msgid "entity_mention_mode_all"
+msgstr "ページ内のすべての言及"
+
+# en-hash: 5c350c6e7c9b9cf91450fa218e6b41f5
+msgid "entity_mention_mode_first"
+msgstr "ページ内の最初の言及のみ"
+
+# en-hash: fce740bb09cdf01950bef228e7c9eaca
+msgid "entity_mention_mode_title"
+msgstr "言及表示モード"
+
+# en-hash: b9404d19e4d6eda964c4e8dc42e41bf0
+msgid "entity_new_feature_desc"
+msgstr "X-Ray は書籍内の登場人物、歴史的人物理論、場所、用語に下線を引くことができます。名前をタップするとページを離れずに説明を表示できます。\n\n設定でカスタマイズ可能：下線スタイル、ポップアップ形式（吹き出しまたはパネル）、言及頻度、カテゴリ。"
+
+# en-hash: 577648e5ec08d775a38c0cd140bc8664
+msgid "entity_new_feature_enable"
+msgstr "下線を有効化"
+
+# en-hash: 298d15e5db70c2c72dd87d28e98f0ed8
+msgid "entity_new_feature_keep_disabled"
+msgstr "無効のままにする"
+
+# en-hash: 23cc0a0220ed5c21f92dd9ff994caaba
+msgid "entity_new_feature_title"
+msgstr "エンティティ脚注"
+
+# en-hash: 2f87b6e0ed7427b4a49f4e0836064b66
+msgid "entity_no_description"
+msgstr "利用可能な説明がまだありません。"
+
 # en-hash: b972b14200d0fad941304c0b361a18f0
 msgid "entity_not_found"
 msgstr "'%s' はキャラクターまたは場所として見つかりませんでした。"
+
+# en-hash: c6c71afd05ba6c709f781bebdb22b111
+msgid "entity_popup_style_footnote"
+msgstr "脚注パネル（全機能）"
+
+# en-hash: 8646c8be3ff422d04e609616e0a3b9fd
+msgid "entity_popup_style_title"
+msgstr "ポップアップ表示スタイル"
+
+# en-hash: f207506358ab76beee7772026219bc64
+msgid "entity_popup_style_tooltip"
+msgstr "コンパクトツールチップ（吹き出し）"
+
+# en-hash: e13ea94df0db0d6ba838b2d1cc9cba92
+msgid "entity_scanning_book"
+msgstr "脚注をスキャン中..."
+
+# en-hash: 758d09329b7f85865be8292d836efe97
+msgid "entity_scanning_title"
+msgstr "X-Ray: エンティティ脚注"
+
+# en-hash: 37a611b3aed746b1f20cd611500496f2
+msgid "entity_style_settings"
+msgstr "スタイルと下線の設定"
 
 # en-hash: 76a40e4f974fd895a0a2598c1cee28b4
 msgid "entity_type_character"
@@ -487,7 +603,7 @@ msgstr "エンティティの進化は、章やマイルストーンを通じて
 
 # en-hash: 8a193135a3bc4b4998dfc09f31602b3f
 msgid "evolution_title"
-msgstr "進化"
+msgstr "ストーリーアーク: %s"
 
 # en-hash: bd109e1437d54acaada2eb31eebd39d2
 msgid "extracting_more_characters"
@@ -509,13 +625,13 @@ msgstr "'%s' のX-Rayデータが見つかりませんでした。検索しま�
 msgid "fetch_successful"
 msgstr "取得に成功しました"
 
-# en-hash: 628671947a82f87c18a98ee9b6ff8b00
+# en-hash: 572e520194e629b3b906bb5b3e5bce2d
 msgid "fetching_ai"
-msgstr "X-Rayを取得中..."
+msgstr "%s から取得中..."
 
-# en-hash: cfecb2031470d0e28420642fc37ab55f
+# en-hash: 2b05ded75b73f463504a742fe3492e55
 msgid "fetching_author"
-msgstr "著者情報を取得中..."
+msgstr "%s から作者情報を取得中..."
 
 # en-hash: 403bf4429b560eb3652c17997d655811
 msgid "fetching_series_context"
@@ -540,6 +656,10 @@ msgstr "全編モード"
 # en-hash: 224900ca5b99a949b6fe8a5c0360f5ff
 msgid "gemini_key_hint"
 msgstr "Google AI Studioの無料Geminiキーを入力 (AQ. または AIzaSy... で始まります):"
+
+# en-hash: e743adccf6972021e1bbf252702394d8
+msgid "highlight_menu_btn"
+msgstr "ハイライトメニュー"
 
 # en-hash: f850d33c4743163bf7e06b8fde0855a6
 msgid "horizon_1"
@@ -617,7 +737,7 @@ msgstr "お気に入り"
 msgid "img_tab_series"
 msgstr "シリーズ"
 
-# en-hash: be53a0541a6d36f6ecb879fa2c584b08
+# en-hash: 911af7aa209e00b49f3d6fd2afa92564
 msgid "img_untitled"
 msgstr "画像"
 
@@ -708,6 +828,18 @@ msgstr "言語設定を変更しました。"
 # en-hash: 61057a0c84605444201929bdd72014f0
 msgid "later"
 msgstr "後で"
+
+# en-hash: 97e7c9a7d06eac006a28bf05467fcc8b
+msgid "link_button"
+msgstr "リンク"
+
+# en-hash: f3ccbc8f73b43395dfd0b05a4e26ad47
+msgid "link_same_as_label"
+msgstr "同一のもの"
+
+# en-hash: 61c92819aa4dda5e37773cf8116ee017
+msgid "link_this_story_label"
+msgstr "このストーリー"
 
 # en-hash: 94f97454f5a2c6bbca33f92d4818fcef
 msgid "linked_entries"
@@ -953,6 +1085,14 @@ msgstr "表示・UI設定"
 msgid "menu_enter_custom_model"
 msgstr "カスタムモデルを入力..."
 
+# en-hash: 5d8cafb3474ef8ffde41bb6e85bf5acc
+msgid "menu_entity_categories"
+msgstr "エンティティカテゴリ"
+
+# en-hash: 23cc0a0220ed5c21f92dd9ff994caaba
+msgid "menu_entity_footnotes"
+msgstr "エンティティ脚注"
+
 # en-hash: c78507f1735096000bbc8f4b4ddfc289
 msgid "menu_entity_ui_mode"
 msgstr "エンティティ説明スタイル"
@@ -1072,6 +1212,10 @@ msgstr "クラウド中継（推奨 — どこでも動作）"
 # en-hash: cce94c5e2e1e515981d108a91b9a2bdc
 msgid "menu_setup_local"
 msgstr "ローカル Wi-Fi（オフラインLAN）"
+
+# en-hash: a79d5f424342db40e3be1b3c3f8a2e73
+msgid "menu_story_toc_depth"
+msgstr "アンソロジー目次レベル"
 
 # en-hash: 31d109d162629f8d0cfc8ce8316c0567
 msgid "menu_terms"
@@ -1301,11 +1445,7 @@ msgstr "ストーリーアーク"
 msgid "paste_clipboard_confirm"
 msgstr "クリップボードのAPIキーを %s に使用しますか？"
 
-# en-hash: 607481fc96e754b33650eb171aac9447
-msgid "path"
-msgstr "plugins/xray.koplugin"
-
-# en-hash: 046763a0d64321194477604b7751c8e4
+# en-hash: 4a5e6fc7e545f448d7e82b67d987f61f
 msgid "pending_duplicates_prompt"
 msgstr "前回の取得で%d件の重複の可能性がある場所が見つかりました。確認しますか？"
 
@@ -1364,6 +1504,10 @@ msgstr "オンライン時に今後の章をバックグラウンドで事前生
 # en-hash: dca66de2b9060580aeee1ad0b51381ac
 msgid "pregenerate_confirm_text"
 msgstr "全%d章をバックグラウンドで順次スキャン・解析します。新しく発見されたキャラクターの状態、場所、用語は、到達するまでネタバレになりません。\n\n実行しますか？"
+
+# en-hash: 7c1e119b842516954f1738e63d2c2cca
+msgid "pregeneration_already_up_to_date"
+msgstr "すべてのチャプターは最新です。"
 
 # en-hash: 8474e54bad0a6acdfa4c577f3cce833b
 msgid "pregeneration_complete"
@@ -1433,6 +1577,10 @@ msgstr "X-Ray データの再構築"
 msgid "refresh"
 msgstr "更新"
 
+# en-hash: 50c6181a8ce0b168952945bc4029e90f
+msgid "regenerate_all"
+msgstr "すべて再生成"
+
 # en-hash: d98ac12774fca5c3cbaffe276840c55f
 msgid "reject_pair"
 msgstr "拒否"
@@ -1441,11 +1589,15 @@ msgstr "拒否"
 msgid "relookup_button"
 msgstr "'%s' を再検索"
 
+# en-hash: 2b918509640736f9fbbb1648b9d5f754
+msgid "resume_remaining"
+msgstr "再開（残り%d）"
+
 # en-hash: 457dd55184faedb7885afd4009d70163
 msgid "review"
 msgstr "レビュー"
 
-# en-hash: c9cc8cce247e49bae79f15173ce97354
+# en-hash: 1ab68556edc631c3b7691ceeae8134ab
 msgid "save"
 msgstr "保存"
 
@@ -1573,9 +1725,33 @@ msgstr "停止"
 msgid "stop_pregeneration"
 msgstr "事前生成を停止"
 
-# en-hash: d725036d492c380f06f4eb32f5704bc9
+# en-hash: 582ff616b727759a2208c65b27b0d309
+msgid "story_recurring_pill"
+msgstr "再登場"
+
+# en-hash: 245c5455c755c0a810c1dfbc60da7c46
+msgid "story_toc_depth_1"
+msgstr "レベル 1 (最上位エントリ)"
+
+# en-hash: 50054c30f83995c52e0fae4b515ea541
+msgid "story_toc_depth_2"
+msgstr "レベル 2 (部 / 巻の下)"
+
+# en-hash: 8f60a63315c55e659b1a2dd5064ceae8
+msgid "story_toc_depth_3"
+msgstr "レベル 3"
+
+# en-hash: fe76430c4349276410380e48e785f48f
+msgid "story_toc_depth_auto"
+msgstr "自動検出 (推奨)"
+
+# en-hash: d5ab485b1eaa22b6fb5e355f48859545
+msgid "story_toc_depth_desc"
+msgstr "各ストーリーに対応する目次レベルを選択してください:"
+
+# en-hash: d7c6deb856024d209d52d833b9f4c95d
 msgid "term_not_found"
-msgstr "用語が見つかりません。"
+msgstr "「%s」に一致する用語が見つかりません"
 
 # en-hash: 1ecbe04157c9f7433d24d17cf5e70564
 msgid "testing_api_keys"
@@ -1740,6 +1916,18 @@ msgstr "中間"
 # en-hash: 2e507ae5d58861d457e684dfe05b9593
 msgid "unit_manual_scan_button"
 msgstr "スキャン/再スキャン"
+
+# en-hash: b3b24cfd3d8eba59942f1fe0a82d13d5
+msgid "unit_scan_cancelled"
+msgstr "単位スキャンがキャンセルされました"
+
+# en-hash: c5021e0e3a163d2e9957e23b6f09619f
+msgid "unit_scan_running_menu"
+msgstr "スキャン中…"
+
+# en-hash: 617a73ce0c977a6adf8ef2de515180ab
+msgid "unit_scan_waiting_fetch"
+msgstr "X-Rayの取得が完了した後に単位スキャンが開始されます。"
 
 # en-hash: b9f5c797ebbf55adccdd8539a65a0241
 msgid "unit_scan_written_disabled"
@@ -1917,10 +2105,6 @@ msgstr "新機能:"
 msgid "updating_ai"
 msgstr "X-Rayを更新中..."
 
-# en-hash: 0d1b08c34858921bc7c662b228acb7ba
-msgid "val"
-msgstr "???"
-
 # en-hash: 1739e3ae6d734407aef8af879665b8ee
 msgid "validate_keys_title"
 msgstr "APIキーの状態と検証"
@@ -2037,9 +2221,17 @@ msgstr "X-RAYへようこそ"
 msgid "xray_disabled_label"
 msgstr "無効"
 
-# en-hash: 00d23a76e43b46dae9ec7aa9dcbebb32
-msgid "xray_enabled_label"
-msgstr "有効"
+# en-hash: f985e0d7d99a942354d25b3ca82e2dbd
+msgid "xray_mode_about"
+msgstr "読書中のテキスト選択とX-Rayの統合方法を設定します:\n\n• [B]メニュー内にボタンを表示:[/B] KOReaderの辞書・ハイライトメニューに 'X-Ray' ボタンを追加します。\n• [B]ハイライト時に自動ポップアップ:[/B] X-Rayデータがある単語や名前を選択すると、ハイライトメニューをスキップして即座にX-Rayを開きます。データがない場合は通常のメニューが表示されます。ポップアップ内の 'ハイライトメニュー' ボタンから、いつでもハイライトや辞書検索が可能です。\n• [B]無効:[/B] テキスト内のX-Ray検索ボタンを非表示にします。"
+
+# en-hash: 9c80703132b544548dbcfcf70e216f38
+msgid "xray_mode_auto_popup_label"
+msgstr "ハイライト時に自動ポップアップ"
+
+# en-hash: eeb0673b42314cc5bb1f98be372c9eda
+msgid "xray_mode_button_label"
+msgstr "メニュー内にボタンを表示 (デフォルト)"
 
 # en-hash: aa3045baed0aad489f96655b14b671ac
 msgid "xray_mode_desc"

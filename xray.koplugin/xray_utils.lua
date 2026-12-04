@@ -320,20 +320,27 @@ function M:getTruncatedText(text, limit_en, threshold_en)
 end
 
 -- Recursively flattens KOReader's nested TOC tree structure into a flat array
-function M:flattenTOC(nodes, flat_list)
+function M:flattenTOC(nodes, flat_list, current_depth)
     flat_list = flat_list or {}
+    current_depth = current_depth or 1
     if not nodes then return flat_list end
     
     for _, node in ipairs(nodes) do
-        table.insert(flat_list, node)
         if type(node) == "table" then
-            if #node > 0 then
-                M:flattenTOC(node, flat_list)
-            elseif node.sub_item_table then
-                M:flattenTOC(node.sub_item_table, flat_list)
-            elseif node.children then
-                M:flattenTOC(node.children, flat_list)
+            if node.depth == nil then
+                node.depth = current_depth
             end
+            table.insert(flat_list, node)
+            local next_depth = (node.depth or current_depth) + 1
+            if #node > 0 then
+                M:flattenTOC(node, flat_list, next_depth)
+            elseif node.sub_item_table then
+                M:flattenTOC(node.sub_item_table, flat_list, next_depth)
+            elseif node.children then
+                M:flattenTOC(node.children, flat_list, next_depth)
+            end
+        else
+            table.insert(flat_list, node)
         end
     end
     return flat_list
@@ -441,6 +448,7 @@ local ISO639_2 = {
     eng = "en", deu = "de", ger = "de", fra = "fr", fre = "fr", rus = "ru",
     zho = "zh_CN", chi = "zh_CN", jpn = "ja", tur = "tr", por = "pt_br", spa = "es",
     ukr = "uk", hun = "hu", nld = "nl", dut = "nl", pol = "pl", ind = "id",
+    msa = "ms", may = "ms", zsm = "ms",
     ara = "ar", ita = "it", srp = "sr", slk = "sk", slo = "sk", ces = "cs", cze = "cs",
 }
 
@@ -586,6 +594,205 @@ function M:isLowMemory(threshold_kb, meminfo_path)
         return false, nil, nil
     end
     return mem.available_kb < threshold_kb, mem.available_kb, mem.total_kb
+end
+
+function M:isSilentNetworkAvailable()
+    local ok_net, NetworkMgr = pcall(require, "ui/network/manager")
+    if not ok_net or not NetworkMgr then
+        return false
+    end
+    if NetworkMgr.isConnected then
+        local ok_conn, connected = pcall(NetworkMgr.isConnected, NetworkMgr)
+        if not ok_conn or not connected then
+            return false
+        end
+    end
+    if NetworkMgr.hasDefaultRoute then
+        local ok_route, has_route = pcall(NetworkMgr.hasDefaultRoute, NetworkMgr)
+        if ok_route and has_route ~= nil then
+            return has_route == true
+        end
+    end
+    if Device and Device.hasWifiToggle and not Device:hasWifiToggle() then
+        return true
+    end
+    if NetworkMgr.isOnline then
+        local ok_online, online = pcall(NetworkMgr.isOnline, NetworkMgr)
+        if ok_online then
+            return online == true
+        end
+    end
+    return false
+end
+
+function M:atomicRename(temp_file, target_file)
+    local ren_ok, ren_err = os.rename(temp_file, target_file)
+    if not ren_ok then
+        -- Fallback for platforms where os.rename cannot overwrite an existing destination (e.g. Windows CRT)
+        pcall(os.remove, target_file)
+        ren_ok, ren_err = os.rename(temp_file, target_file)
+    end
+    return ren_ok, ren_err
+end
+
+function M:atomicWriteFile(filepath, content)
+    if not filepath or not content then
+        return false, "invalid arguments"
+    end
+    local temp_file = filepath .. ".tmp." .. tostring(os.time()) .. "_" .. tostring(math.random(100000, 999999))
+    local f, open_err = io.open(temp_file, "w")
+    if not f then
+        return false, "failed to open temp file: " .. tostring(open_err)
+    end
+    local write_ok, write_err = f:write(content)
+    if type(f.flush) == "function" then
+        pcall(f.flush, f)
+    end
+    if type(f.close) == "function" then
+        pcall(f.close, f)
+    end
+    if write_ok == false then
+        pcall(os.remove, temp_file)
+        return false, "failed to write to temp file: " .. tostring(write_err)
+    end
+    local ren_ok, ren_err = self:atomicRename(temp_file, filepath)
+    if not ren_ok then
+        pcall(os.remove, temp_file)
+        return false, "failed to rename temp file to target: " .. tostring(ren_err)
+    end
+    return true
+end
+
+-- Resolve the current document page number safely across reader interfaces
+function M:getCurrentPage(plugin)
+    if not plugin or not plugin.ui then return 1 end
+    if plugin.ui.getCurrentPage then
+        local ok, p = pcall(function() return plugin.ui:getCurrentPage() end)
+        if ok and type(p) == "number" then return p end
+    end
+    if plugin.ui.paging and plugin.ui.paging.getCurrentPage then
+        local ok, p = pcall(function() return plugin.ui.paging:getCurrentPage() end)
+        if ok and type(p) == "number" then return p end
+    end
+    if plugin.ui.document and plugin.ui.document.getCurrentPage then
+        local ok, p = pcall(function() return plugin.ui.document:getCurrentPage() end)
+        if ok and type(p) == "number" then return p end
+    end
+    if plugin.ui.pageno and type(plugin.ui.pageno) == "number" then
+        return plugin.ui.pageno
+    end
+    return 1
+end
+
+-- Normalize and format metadata (title, author) strings or string tables safely
+function M:sanitizeMetadata(val)
+    if type(val) == "string" then return val
+    elseif type(val) == "table" then return table.concat(val, ", ")
+    else return "Unknown" end
+end
+
+-- Fast binary header parser for PNG, JPEG, GIF dimensions without loading native decode buffers
+function M:getImageDimensions(file_path)
+    if not file_path then return nil, nil end
+    local f = io.open(file_path, "rb")
+    if not f then return nil, nil end
+    local header = f:read(32)
+    if not header or #header < 8 then
+        f:close()
+        return nil, nil
+    end
+
+    -- PNG: bytes 17-24 (width, height in big-endian)
+    if header:sub(1, 8) == "\137PNG\r\n\26\n" then
+        local w1, w2, w3, w4, h1, h2, h3, h4 = header:byte(17, 24)
+        f:close()
+        if w1 and h4 then
+            local w = (w1 * 16777216) + (w2 * 65536) + (w3 * 256) + w4
+            local h = (h1 * 16777216) + (h2 * 65536) + (h3 * 256) + h4
+            return w, h
+        end
+        return nil, nil
+    end
+
+    -- GIF: bytes 7-10 (width, height in little-endian)
+    if header:sub(1, 3) == "GIF" then
+        local w1, w2, h1, h2 = header:byte(7, 10)
+        f:close()
+        if w1 and h2 then
+            local w = w1 + (w2 * 256)
+            local h = h1 + (h2 * 256)
+            return w, h
+        end
+        return nil, nil
+    end
+
+    -- JPEG: scan for SOF0/SOF2 marker
+    if header:sub(1, 2) == "\255\216" then
+        f:seek("set", 2)
+        local buf = f:read(65536)
+        f:close()
+        if not buf then return nil, nil end
+
+        local pos = 1
+        local len = #buf
+        while pos < len do
+            local byte = buf:byte(pos)
+            if byte == 0xFF then
+                local marker = buf:byte(pos + 1)
+                if marker and marker ~= 0xFF and marker ~= 0x00 then
+                    -- SOF0 (0xC0), SOF1 (0xC1), SOF2 (0xC2)
+                    if marker == 0xC0 or marker == 0xC1 or marker == 0xC2 then
+                        if pos + 8 <= len then
+                            local h_hi, h_lo, w_hi, w_lo = buf:byte(pos + 5, pos + 8)
+                            if h_hi and w_lo then
+                                local h = (h_hi * 256) + h_lo
+                                local w = (w_hi * 256) + w_lo
+                                return w, h
+                            end
+                        end
+                        break
+                    end
+                    -- Skip this segment
+                    if pos + 3 <= len then
+                        local len_hi, len_lo = buf:byte(pos + 2, pos + 3)
+                        if len_hi and len_lo then
+                            local seg_len = (len_hi * 256) + len_lo
+                            pos = pos + 2 + seg_len
+                        else
+                            break
+                        end
+                    else
+                        break
+                    end
+                else
+                    pos = pos + 1
+                end
+            else
+                pos = pos + 1
+            end
+        end
+        return nil, nil
+    end
+
+    f:close()
+    return nil, nil
+end
+
+function M:getDocumentDomFingerprint(doc)
+    if not doc or type(doc.file) ~= "string" or doc.file == "" then
+        return "nofp"
+    end
+    local ok_lfs, lfs = pcall(require, "libs/libkoreader-lfs")
+    if not ok_lfs or not lfs then
+        ok_lfs, lfs = pcall(require, "lfs")
+    end
+    if not ok_lfs or not lfs or type(lfs.attributes) ~= "function" then
+        return "nofp"
+    end
+    local ok_attr, attr = pcall(lfs.attributes, doc.file)
+    local size = (ok_attr and type(attr) == "table" and attr.size) or 0
+    local mtime = (ok_attr and type(attr) == "table" and attr.modification) or 0
+    return string.format("%s:%s", tostring(size), tostring(mtime))
 end
 
 return M

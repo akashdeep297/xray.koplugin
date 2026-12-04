@@ -21,6 +21,10 @@ msgstr "AI Ophalen Voltooid!"
 msgid "ai_key_required"
 msgstr "Een AI API-sleutel is vereist."
 
+# en-hash: a4e9e2c65cde081ec09ea25662b87feb
+msgid "ai_link_confirm_title"
+msgstr "Zelfde entiteit in een ander verhaal?"
+
 # en-hash: ba33be58a8b8f658193f4b86c5e05b71
 msgid "ai_merge_confirm_title"
 msgstr "AI-duplicaat gedetecteerd"
@@ -31,15 +35,27 @@ msgstr "%d paar/paren succesvol samengevoegd."
 
 # en-hash: a33bcf890b6eb6b64b4e272f79e05eda
 msgid "ai_scan"
-msgstr "AI Scan"
+msgstr "AI-scan"
 
 # en-hash: aeb5711552b5cd7ae34cc3c3393052f8
 msgid "ai_scanning_duplicates"
 msgstr "AI zoekt naar duplicaten..."
 
+# en-hash: 92bf6045d6ab18f624a09ab3db94e6e8
+msgid "anthology_detected_status"
+msgstr "Actief: Antologiemodus (%d verhalen gedetecteerd)"
+
+# en-hash: 081e6ad774c306966efd2fc06ef87ca3
+msgid "anthology_other_entities_header"
+msgstr "Overige entiteiten"
+
+# en-hash: eeee17da3225436bc4496e9e65d9ced5
+msgid "anthology_this_story_header"
+msgstr "Dit verhaal"
+
 # en-hash: ad608bec35300c1dbb0180723f2f6b9f
 msgid "ask_later"
-msgstr "Ask Later"
+msgstr "Vraag later"
 
 # en-hash: bff74eab9088ad053737e6f0d424ea7e
 msgid "author_born"
@@ -145,9 +161,13 @@ msgstr "Non-fictie"
 msgid "book_mode_saved"
 msgstr "Boekmodus opgeslagen!"
 
-# en-hash: 9ea3cd79552afa39d886f96f4b101991
+# en-hash: ba510a2750d6c96af65ce56392f03d5b
 msgid "book_type_about"
-msgstr "Het boektype bepaalt welke AI-extractiestrategie wordt gebruikt en welke functies beschikbaar zijn.\n\n- Fictie: Richt zich op verhaal, personages en tijdlijn.\n- Non-fictie: Richt zich op termen, concepten en historische personen.\n\n'Automatisch detecteren' laat de AI beslissen na de eerste ophaalactie.\n\n[B]Opmerking:[/B] Deze instelling wordt [B]per boek[/B] opgeslagen. Een handmatige keuze overschrijft de automatische detectie of globale instellingen."
+msgstr "Het boektype bepaalt welke AI-extractiestrategie wordt gebruikt.\n\n[B]• Fictie:[/B] Richt zich op personages, tijdlijn en wereldopbouwtermen (facties, spreuken, lore, enz.).\n[B]• Non-fictie:[/B] Richt zich op technische termen, concepten en historische figuren.\n[B]• Anthologie/Kortverhalen:[/B] Beperkt AI-extractie, entiteitslijsten en het samenvoegen van duplicaten tot elk individueel verhaal op basis van de Inhoudsopgave.\n\n[B]Automatisch detecteren[/B] laat de AI beslissen na de [B]eerste[/B] keer ophalen.\n\n[B]Let op:[/B] Deze instelling wordt [B]per boek[/B] opgeslagen. Een aangepaste keuze overschrijft de standaard automatische detectie of algemene instellingen."
+
+# en-hash: 599cc5358bc649fda4a6e722366d9f3a
+msgid "book_type_anthology"
+msgstr "Anthologie/Kortverhalen"
 
 # en-hash: e67731741de13a0fcd235ea7630e8ebc
 msgid "book_type_auto"
@@ -160,6 +180,10 @@ msgstr "Fictie"
 # en-hash: 314bf1da631aba7851556f01b79c3fef
 msgid "book_type_nonfiction"
 msgstr "Non-fictie"
+
+# en-hash: c02ca3d96fc7a1ba9384baf7ec55ba54
+msgid "book_type_redetect"
+msgstr "Antologiestructuur opnieuw detecteren"
 
 # en-hash: 7deeb207a3f824e059410b7f6f118e60
 msgid "btn_clear_key"
@@ -227,7 +251,11 @@ msgstr "INGESTELD"
 
 # en-hash: 70d9be9b139893aa6c69b5e77e614311
 msgid "confirm"
-msgstr "Confirm"
+msgstr "Bevestigen"
+
+# en-hash: b59432f3e47e0715eaed12d828c25efb
+msgid "confirm_anthology_omnibus"
+msgstr "Dit boek lijkt een omnibus met meerdere romans. Wilt u de Antologiemodus inschakelen (personages en locaties scheiden per roman)?"
 
 # en-hash: af56aa659f5ec4ce42bb02c3b75dd111
 msgid "confirm_clear_all_keys"
@@ -240,10 +268,6 @@ msgstr "De geconfigureerde API-sleutel voor %s wissen?"
 # en-hash: d3d2e617335f08df83599665eef8a418
 msgid "continue_in_background"
 msgstr "Sluiten"
-
-# en-hash: 9cfefed8fb9497baa5cd519d7d2bb5d7
-msgid "current_language"
-msgstr "nl"
 
 # en-hash: 97b9ad7336ac722cf16044cf603bfe10
 msgid "current_mode"
@@ -325,6 +349,38 @@ msgstr "Document niet beschikbaar"
 msgid "dont_ask_again"
 msgstr "Niet opnieuw vragen"
 
+# en-hash: ac85b245abd78e8e8c6b73405ab9e6e2
+msgid "entity_bionic_note_full"
+msgstr "Bionic Reading deelt woorden op via inline opmaak-tags, wat niet compatibel is met entiteitsonderstrepingen.\n\nGebruik in plaats daarvan een snel lettertype voor de beste prestaties."
+
+# en-hash: 93c29cefa5c33d79b352bbf0caa1b6cc
+msgid "entity_bionic_note_menu"
+msgstr "Opmerking: Niet compatibel met Bionic Reading"
+
+# en-hash: 5be72f3e715f611fe47bd980268ba9e9
+msgid "entity_cache_refreshing_menu"
+msgstr "Gecachete onderstrepingen gebruiken, vernieuwen…"
+
+# en-hash: 994d06622c761cbceb384fd10a0b53f3
+msgid "entity_cat_characters"
+msgstr "Personages"
+
+# en-hash: 60b01aa51c38e7a952d2760bf1584915
+msgid "entity_cat_historical_figures"
+msgstr "Historische figuren"
+
+# en-hash: eebd338ddbd547e41e4a1296de82963a
+msgid "entity_cat_locations"
+msgstr "Locaties"
+
+# en-hash: 6f1bf85c9ebb3c7fa26251e1e335e032
+msgid "entity_cat_terms"
+msgstr "Begrippen"
+
+# en-hash: 7f8d44e56b29adc0723f9a93b50f757f
+msgid "entity_footnotes_enabled"
+msgstr "Entiteit-voetnoten inschakelen"
+
 # en-hash: 2593c7ce3ff937293feb1e61c152e551
 msgid "entity_label_characters"
 msgstr "personages"
@@ -333,9 +389,69 @@ msgstr "personages"
 msgid "entity_label_locations"
 msgstr "locaties"
 
+# en-hash: 2e507ae5d58861d457e684dfe05b9593
+msgid "entity_manual_scan_button"
+msgstr "Scannen/Opnieuw scannen"
+
+# en-hash: 36324dd0d3b8f85672997ee73d97df2c
+msgid "entity_mention_mode_all"
+msgstr "Alle vermeldingen per pagina"
+
+# en-hash: 5c350c6e7c9b9cf91450fa218e6b41f5
+msgid "entity_mention_mode_first"
+msgstr "Alleen eerste vermelding per pagina"
+
+# en-hash: fce740bb09cdf01950bef228e7c9eaca
+msgid "entity_mention_mode_title"
+msgstr "Weergavemodus vermeldingen"
+
+# en-hash: b9404d19e4d6eda964c4e8dc42e41bf0
+msgid "entity_new_feature_desc"
+msgstr "X-Ray kan personages, historische figuren, locaties en termen in uw boeken onderstrepen. Tik op een naam voor een beschrijving zonder de pagina te verlaten.\n\nAanpasbaar in instellingen: onderstrepingsstijl, pop-uptype (ballon of paneel), vermeldingen en categorieën."
+
+# en-hash: 577648e5ec08d775a38c0cd140bc8664
+msgid "entity_new_feature_enable"
+msgstr "Onderstreping inschakelen"
+
+# en-hash: 298d15e5db70c2c72dd87d28e98f0ed8
+msgid "entity_new_feature_keep_disabled"
+msgstr "Uitgeschakeld laten"
+
+# en-hash: 23cc0a0220ed5c21f92dd9ff994caaba
+msgid "entity_new_feature_title"
+msgstr "Entiteit-voetnoten"
+
+# en-hash: 2f87b6e0ed7427b4a49f4e0836064b66
+msgid "entity_no_description"
+msgstr "Nog geen beschrijving beschikbaar."
+
 # en-hash: b972b14200d0fad941304c0b361a18f0
 msgid "entity_not_found"
 msgstr "'%s' is niet gevonden als personage of locatie."
+
+# en-hash: c6c71afd05ba6c709f781bebdb22b111
+msgid "entity_popup_style_footnote"
+msgstr "Voetnootpaneel (Volledige acties)"
+
+# en-hash: 8646c8be3ff422d04e609616e0a3b9fd
+msgid "entity_popup_style_title"
+msgstr "Popupweergavestijl"
+
+# en-hash: f207506358ab76beee7772026219bc64
+msgid "entity_popup_style_tooltip"
+msgstr "Compacte tooltip (Tekstballon)"
+
+# en-hash: e13ea94df0db0d6ba838b2d1cc9cba92
+msgid "entity_scanning_book"
+msgstr "Boek scannen voor voetnoten..."
+
+# en-hash: 758d09329b7f85865be8292d836efe97
+msgid "entity_scanning_title"
+msgstr "X-Ray: Entiteit-voetnoten"
+
+# en-hash: 37a611b3aed746b1f20cd611500496f2
+msgid "entity_style_settings"
+msgstr "Stijl & onderstrepingsinstellingen"
 
 # en-hash: 76a40e4f974fd895a0a2598c1cee28b4
 msgid "entity_type_character"
@@ -487,7 +603,7 @@ msgstr "Entiteit-evolutie volgt hoe personages, locaties en termen evolueren doo
 
 # en-hash: 8a193135a3bc4b4998dfc09f31602b3f
 msgid "evolution_title"
-msgstr "Evolutie"
+msgstr "Verhaallijn: %s"
 
 # en-hash: bd109e1437d54acaada2eb31eebd39d2
 msgid "extracting_more_characters"
@@ -509,11 +625,11 @@ msgstr "Geen X-Ray-gegevens gevonden voor '%s'. Wilt u dit opzoeken?"
 msgid "fetch_successful"
 msgstr "Ophalen geslaagd"
 
-# en-hash: 628671947a82f87c18a98ee9b6ff8b00
+# en-hash: 572e520194e629b3b906bb5b3e5bce2d
 msgid "fetching_ai"
-msgstr "X-Ray ophalen..."
+msgstr "Ophalen van %s..."
 
-# en-hash: cfecb2031470d0e28420642fc37ab55f
+# en-hash: 2b05ded75b73f463504a742fe3492e55
 msgid "fetching_author"
 msgstr "Auteursinformatie ophalen van %s..."
 
@@ -540,6 +656,10 @@ msgstr "Volledig boek modus"
 # en-hash: 224900ca5b99a949b6fe8a5c0360f5ff
 msgid "gemini_key_hint"
 msgstr "Voer uw gratis Gemini-sleutel van Google AI Studio in (begint met AQ. of AIzaSy...):"
+
+# en-hash: e743adccf6972021e1bbf252702394d8
+msgid "highlight_menu_btn"
+msgstr "Markeringsmenu"
 
 # en-hash: f850d33c4743163bf7e06b8fde0855a6
 msgid "horizon_1"
@@ -617,7 +737,7 @@ msgstr "Favorieten"
 msgid "img_tab_series"
 msgstr "Reeksen"
 
-# en-hash: be53a0541a6d36f6ecb879fa2c584b08
+# en-hash: 911af7aa209e00b49f3d6fd2afa92564
 msgid "img_untitled"
 msgstr "Afbeelding"
 
@@ -708,6 +828,18 @@ msgstr "Taal gewijzigd. Open het menu opnieuw om de wijzigingen te zien."
 # en-hash: 61057a0c84605444201929bdd72014f0
 msgid "later"
 msgstr "Später"
+
+# en-hash: 97e7c9a7d06eac006a28bf05467fcc8b
+msgid "link_button"
+msgstr "Koppelen"
+
+# en-hash: f3ccbc8f73b43395dfd0b05a4e26ad47
+msgid "link_same_as_label"
+msgstr "HETZELFDE ALS"
+
+# en-hash: 61c92819aa4dda5e37773cf8116ee017
+msgid "link_this_story_label"
+msgstr "DIT VERHAAL"
 
 # en-hash: 94f97454f5a2c6bbca33f92d4818fcef
 msgid "linked_entries"
@@ -827,7 +959,7 @@ msgstr "Deel #"
 
 # en-hash: 6ca35323241366b4da17cd03396f1f69
 msgid "manual_pick"
-msgstr "Manual Pick"
+msgstr "Handmatig kiezen"
 
 # en-hash: 9899bf3319fb8c6b34520d599f30281e
 msgid "mention_dismiss_btn"
@@ -953,6 +1085,14 @@ msgstr "Weergave- & UI-instellingen"
 msgid "menu_enter_custom_model"
 msgstr "Voer aangepast model in..."
 
+# en-hash: 5d8cafb3474ef8ffde41bb6e85bf5acc
+msgid "menu_entity_categories"
+msgstr "Entiteit-categorieën"
+
+# en-hash: 23cc0a0220ed5c21f92dd9ff994caaba
+msgid "menu_entity_footnotes"
+msgstr "Entiteit-voetnoten"
+
 # en-hash: c78507f1735096000bbc8f4b4ddfc289
 msgid "menu_entity_ui_mode"
 msgstr "Stijl entiteitsbeschrijving"
@@ -1073,6 +1213,10 @@ msgstr "Cloudrelay (Aanbevolen — werkt overal)"
 msgid "menu_setup_local"
 msgstr "Lokale Wi-Fi (Offline LAN)"
 
+# en-hash: a79d5f424342db40e3be1b3c3f8a2e73
+msgid "menu_story_toc_depth"
+msgstr "Anthologie Inhoudsopgave Niveau"
+
 # en-hash: 31d109d162629f8d0cfc8ce8316c0567
 msgid "menu_terms"
 msgstr "Woordenlijst"
@@ -1139,7 +1283,7 @@ msgstr "← Terug"
 
 # en-hash: 68be4837f6c739877233e527a996dd00
 msgid "merge_button"
-msgstr "Merge"
+msgstr "Samenvoegen"
 
 # en-hash: 8bb01dda315086774624ba2e7444a265
 msgid "merge_confirm"
@@ -1203,7 +1347,7 @@ msgstr "Meerdere overeenkomsten voor '%s'. Welke bedoelde u?"
 
 # en-hash: cafa45757baae6a9b3e4daafcc454e43
 msgid "new_feature"
-msgstr "New Feature"
+msgstr "Nieuwe functie"
 
 # en-hash: 10ac3d04253ef7e1ddc73e6091c0cd55
 msgid "next"
@@ -1291,7 +1435,7 @@ msgstr "OK"
 
 # en-hash: 386b384e3eec6bf9bf55d32b5018de15
 msgid "pair_rejected"
-msgstr "Pair marked as not a duplicate."
+msgstr "Paar gemarkeerd als geen duplicaat."
 
 # en-hash: 98ba558bb9ff6031db51cfb88b0b7ca2
 msgid "past_evolution"
@@ -1301,17 +1445,13 @@ msgstr "Verhaallijn"
 msgid "paste_clipboard_confirm"
 msgstr "De API-sleutel van het klembord gebruiken voor %s?"
 
-# en-hash: 607481fc96e754b33650eb171aac9447
-msgid "path"
-msgstr "plugins/xray.koplugin"
-
-# en-hash: 046763a0d64321194477604b7751c8e4
+# en-hash: 4a5e6fc7e545f448d7e82b67d987f61f
 msgid "pending_duplicates_prompt"
 msgstr "De AI heeft %d mogelijke duplicaat/duplicaten gevonden van de laatste opvraag. Nu controleren?"
 
 # en-hash: 3c74d67fe6539aa42a867a2f7bc6dffc
 msgid "picker_cover_view"
-msgstr "Covers"
+msgstr "Omslagen"
 
 # en-hash: 7ee4364fa0e2e61963fcd9007342b20c
 msgid "picker_items_count"
@@ -1365,6 +1505,10 @@ msgstr "Genereer aankomende hoofdstukken op de achtergrond terwijl je online ben
 msgid "pregenerate_confirm_text"
 msgstr "Dit zal alle %d hoofdstukken op de achtergrond scannen en analyseren. Nieuw ontdekte personagestatussen, locaties en begrippen blijven spoilervrij totdat je ze bereikt.\n\nDoorgaan?"
 
+# en-hash: 7c1e119b842516954f1738e63d2c2cca
+msgid "pregeneration_already_up_to_date"
+msgstr "Alle hoofdstukken zijn al up-to-date."
+
 # en-hash: 8474e54bad0a6acdfa4c577f3cce833b
 msgid "pregeneration_complete"
 msgstr "Pre-generatie voltooid!"
@@ -1391,11 +1535,11 @@ msgstr "X-Ray Snelmenu"
 
 # en-hash: decbe415d8accca7c2c16d48a79ee934
 msgid "read_more"
-msgstr "Read More"
+msgstr "Lees meer"
 
 # en-hash: fffcb4d1e12c96b2f571f77ad25878b8
 msgid "reason"
-msgstr "Reason"
+msgstr "Reden"
 
 # en-hash: 1ec7919a887b228482b4fd9a80fcd324
 msgid "reasoning_about"
@@ -1433,19 +1577,27 @@ msgstr "X-Ray-gegevens opnieuw opbouwen"
 msgid "refresh"
 msgstr "Vernieuwen"
 
+# en-hash: 50c6181a8ce0b168952945bc4029e90f
+msgid "regenerate_all"
+msgstr "Alles opnieuw genereren"
+
 # en-hash: d98ac12774fca5c3cbaffe276840c55f
 msgid "reject_pair"
-msgstr "Reject"
+msgstr "Afwijzen"
 
 # en-hash: 88e790884cd8072ac5a804be29a0a287
 msgid "relookup_button"
 msgstr "Opnieuw zoeken naar '%s'"
 
+# en-hash: 2b918509640736f9fbbb1648b9d5f754
+msgid "resume_remaining"
+msgstr "Hervatten (%d resterend)"
+
 # en-hash: 457dd55184faedb7885afd4009d70163
 msgid "review"
-msgstr "Review"
+msgstr "Controleren"
 
-# en-hash: c9cc8cce247e49bae79f15173ce97354
+# en-hash: 1ab68556edc631c3b7691ceeae8134ab
 msgid "save"
 msgstr "Opslaan"
 
@@ -1573,7 +1725,31 @@ msgstr "Stoppen"
 msgid "stop_pregeneration"
 msgstr "Stop pre-generatie"
 
-# en-hash: d725036d492c380f06f4eb32f5704bc9
+# en-hash: 582ff616b727759a2208c65b27b0d309
+msgid "story_recurring_pill"
+msgstr "Terugkerend"
+
+# en-hash: 245c5455c755c0a810c1dfbc60da7c46
+msgid "story_toc_depth_1"
+msgstr "Niveau 1 (Bovenste niveau)"
+
+# en-hash: 50054c30f83995c52e0fae4b515ea541
+msgid "story_toc_depth_2"
+msgstr "Niveau 2 (Onder delen / volumes)"
+
+# en-hash: 8f60a63315c55e659b1a2dd5064ceae8
+msgid "story_toc_depth_3"
+msgstr "Niveau 3"
+
+# en-hash: fe76430c4349276410380e48e785f48f
+msgid "story_toc_depth_auto"
+msgstr "Automatisch detecteren (Aanbevolen)"
+
+# en-hash: d5ab485b1eaa22b6fb5e355f48859545
+msgid "story_toc_depth_desc"
+msgstr "Selecteer welk niveau van de Inhoudsopgave de individuele verhalen vertegenwoordigt:"
+
+# en-hash: d7c6deb856024d209d52d833b9f4c95d
 msgid "term_not_found"
 msgstr "Geen term gevonden die overeenkomt met '%s'"
 
@@ -1591,15 +1767,15 @@ msgstr "Deze pagina"
 
 # en-hash: f61824b403008733ff955da48052ee04
 msgid "unit_action_configure"
-msgstr "Configure Settings..."
+msgstr "Instellingen configureren..."
 
 # en-hash: 6ee50812725a7a053ed2c5742c6ebfef
 msgid "unit_action_disable"
-msgstr "Disable Feature"
+msgstr "Functie uitschakelen"
 
 # en-hash: 074331092c85358cfa576b7c8424a94e
 msgid "unit_action_keep"
-msgstr "Keep Enabled (Default)"
+msgstr "Ingeschakeld laten (Standaard)"
 
 # en-hash: fd380cdfeb02e89fd87e81a03440d1a4
 msgid "unit_auto_scan_about"
@@ -1741,13 +1917,25 @@ msgstr "Middel"
 msgid "unit_manual_scan_button"
 msgstr "Scannen/Herscannen"
 
+# en-hash: b3b24cfd3d8eba59942f1fe0a82d13d5
+msgid "unit_scan_cancelled"
+msgstr "Scannen van eenheden geannuleerd"
+
+# en-hash: c5021e0e3a163d2e9957e23b6f09619f
+msgid "unit_scan_running_menu"
+msgstr "Scannen…"
+
+# en-hash: 617a73ce0c977a6adf8ef2de515180ab
+msgid "unit_scan_waiting_fetch"
+msgstr "Het scannen van eenheden begint nadat de X-Ray-ophaling is voltooid."
+
 # en-hash: b9f5c797ebbf55adccdd8539a65a0241
 msgid "unit_scan_written_disabled"
-msgstr "Disabled"
+msgstr "Uitgeschakeld"
 
 # en-hash: 00d23a76e43b46dae9ec7aa9dcbebb32
 msgid "unit_scan_written_enabled"
-msgstr "Enabled"
+msgstr "Ingeschakeld"
 
 # en-hash: f8115ed7a0bb14ce3154f12ad441b614
 msgid "unit_scan_written_numbers"
@@ -1755,15 +1943,15 @@ msgstr "Geschreven getallen scannen (bijv. 'vijf mijl')"
 
 # en-hash: 984acb9f42ff774b4b3f5e00266cbd73
 msgid "unit_scan_written_numbers_about"
-msgstr "Scanning written-out numbers (like 'five miles') requires a second full-text pass. Skipping this pass on lower-powered devices (Kindle, Kobo, PocketBook) provides a 4x to 5x scan speedup and prevents startup freezes. On faster platforms like Android or desktops, there is no noticeable slowdown."
+msgstr "Het scannen van uitgeschreven getallen (zoals 'vijf mijl') vereist een tweede voltekst-pas. Het overslaan van deze pas op minder krachtige apparaten (Kindle, Kobo, PocketBook) levert een 4x tot 5x snellere scan op en voorkomt vastlopen bij het opstarten. Op snellere platforms zoals Android of desktops is er geen merkbare vertraging."
 
 # en-hash: 84a3adc7b758d5a4d9b4c438e9e0bfe8
 msgid "unit_scan_written_numbers_desc"
-msgstr "Scan for spelled-out numbers (e.g. 'five miles'):"
+msgstr "Scannen naar uitgeschreven getallen (bijv. 'vijf mijl'):"
 
 # en-hash: 41e615cb7654281a8e431c371a92311e
 msgid "unit_scan_written_numbers_title"
-msgstr "Scan Written Numbers"
+msgstr "Uitgeschreven getallen scannen"
 
 # en-hash: 59655846df0abfca05d478f9c0a18eb4
 msgid "unit_scanning_book"
@@ -1917,10 +2105,6 @@ msgstr "Wat is er nieuw:"
 msgid "updating_ai"
 msgstr "X-Ray-gegevens bijwerken..."
 
-# en-hash: 0d1b08c34858921bc7c662b228acb7ba
-msgid "val"
-msgstr "???"
-
 # en-hash: 1739e3ae6d734407aef8af879665b8ee
 msgid "validate_keys_title"
 msgstr "API-sleutelstatus & validatie"
@@ -2037,9 +2221,17 @@ msgstr "WELKOM BIJ X-RAY"
 msgid "xray_disabled_label"
 msgstr "Uitgeschakeld"
 
-# en-hash: 00d23a76e43b46dae9ec7aa9dcbebb32
-msgid "xray_enabled_label"
-msgstr "Ingeschakeld"
+# en-hash: f985e0d7d99a942354d25b3ca82e2dbd
+msgid "xray_mode_about"
+msgstr "Beheert hoe X-Ray integreert met tekstselectie tijdens het lezen:\n\n• [B]Knop in menu:[/B] Voegt een 'X-Ray'-knop toe aan de woordenboek- en markeringsmenu's van KOReader.\n• [B]Automatische pop-up bij markering:[/B] Opent direct X-Ray bij selectie van een woord of naam met X-Ray-gegevens, waarbij het markeringsmenu wordt overgeslagen. Als er geen gegevens zijn, verschijnt het normale menu. Gebruik de 'Markeringsmenu'-knop in de pop-up om alsnog te markeren of op te zoeken in het woordenboek.\n• [B]Uitgeschakeld:[/B] Verbergt de X-Ray-zoekknoppen in de tekst."
+
+# en-hash: 9c80703132b544548dbcfcf70e216f38
+msgid "xray_mode_auto_popup_label"
+msgstr "Automatische pop-up bij markering"
+
+# en-hash: eeb0673b42314cc5bb1f98be372c9eda
+msgid "xray_mode_button_label"
+msgstr "Knop in menu (Standaard)"
 
 # en-hash: aa3045baed0aad489f96655b14b671ac
 msgid "xray_mode_desc"

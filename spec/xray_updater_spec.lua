@@ -84,9 +84,11 @@ describe("xray_updater", function()
     end)
 
     describe("_showUpdateDialog", function()
-        it("should not show dialog if version is up to date", function()
+        it("should show up to date toast and not show update dialog if version is up to date", function()
             updater._showUpdateDialog({ version = "1.0.0" }, "1.0.0")
-            assert.is_nil(_G.ui_tracker.last_shown)
+            local last = _G.ui_tracker.last_shown
+            assert.is_not_nil(last)
+            assert.are.equal("InfoMessage", last.type)
         end)
 
         it("should display a ButtonDialog with 1 button row when notes are short", function()
@@ -171,6 +173,286 @@ describe("xray_updater", function()
             local dlg = _G.ui_tracker.last_shown
             assert.are.equal("ButtonDialog", dlg.type)
             assert.is_not_nil(dlg.info_face)
+        end)
+    end)
+
+    describe("_extractZip", function()
+        local orig_archiver, orig_preload, orig_make_path, orig_remove, orig_execute
+        local made_dirs, removed, extracted, commands, closed
+
+        -- Fake ffi/archiver whose reader walks the given entries
+        local function mockArchiver(entries, opts)
+            opts = opts or {}
+            package.loaded["ffi/archiver"] = {
+                Reader = {
+                    new = function()
+                        return {
+                            open = function(self)
+                                if opts.open_error then
+                                    self.err = opts.open_error
+                                    return
+                                end
+                                return true
+                            end,
+                            iterate = function(self)
+                                local i = 0
+                                return function()
+                                    i = i + 1
+                                    if not entries[i] then self.err = opts.read_error end
+                                    return entries[i]
+                                end
+                            end,
+                            extractToPath = function(self, path, dest)
+                                if path == opts.fail_path then
+                                    self.err = "disk full"
+                                    return false
+                                end
+                                table.insert(extracted, dest)
+                                return true
+                            end,
+                            close = function(self)
+                                self.err = nil
+                                closed = true
+                            end,
+                        }
+                    end,
+                },
+            }
+        end
+
+        local function file(path)
+            return { path = path, mode = "file" }
+        end
+
+        before_each(function()
+            made_dirs, removed, extracted, commands, closed = {}, {}, {}, {}, false
+            orig_archiver = package.loaded["ffi/archiver"]
+            orig_preload = package.preload["ffi/archiver"]
+            orig_make_path = require("util").makePath
+            orig_remove, orig_execute = os.remove, os.execute
+            require("util").makePath = function(dir) table.insert(made_dirs, dir) end
+            os.remove = function(path) table.insert(removed, path) end
+            os.execute = function(cmd) table.insert(commands, cmd); return 0 end
+        end)
+
+        after_each(function()
+            os.remove, os.execute = orig_remove, orig_execute
+            require("util").makePath = orig_make_path
+            package.loaded["ffi/archiver"] = orig_archiver
+            package.preload["ffi/archiver"] = orig_preload
+        end)
+
+        it("replaces each file in place without calling unzip", function()
+            mockArchiver({
+                { path = "xray.koplugin/", mode = "directory" },
+                file("xray.koplugin/main.lua"),
+                file("xray.koplugin/languages/en.po"),
+            })
+
+            local ok, err = updater._extractZip("/tmp/u.zip", "/plugins")
+
+            assert.is_true(ok)
+            assert.is_nil(err)
+            local expected = { "/plugins/xray.koplugin/main.lua", "/plugins/xray.koplugin/languages/en.po" }
+            assert.are.same(expected, extracted)
+            assert.are.same(expected, removed)
+            assert.are.same({ "/plugins/xray.koplugin", "/plugins/xray.koplugin/languages" }, made_dirs)
+            assert.are.equal(0, #commands)
+            assert.is_true(closed)
+        end)
+
+        it("stops at the first failed file and reports its name and reason", function()
+            mockArchiver({
+                file("xray.koplugin/a.lua"),
+                file("xray.koplugin/b.lua"),
+                file("xray.koplugin/c.lua"),
+            }, { fail_path = "xray.koplugin/b.lua" })
+
+            local ok, err = updater._extractZip("/tmp/u.zip", "/plugins")
+
+            assert.is_nil(ok)
+            assert.are.equal("xray.koplugin/b.lua: disk full", err)
+            assert.are.same({ "/plugins/xray.koplugin/a.lua" }, extracted)
+            assert.are.equal(2, #removed)
+            assert.is_true(closed)
+        end)
+
+        it("rejects files outside the plugin folder or containing '..'", function()
+            for _, path in ipairs({
+                "other.koplugin/main.lua",
+                "/etc/passwd",
+                "xray.koplugin/../other.lua",
+                "xray.koplugin/..",
+            }) do
+                mockArchiver({ file(path) })
+
+                local ok, err = updater._extractZip("/tmp/u.zip", "/plugins")
+
+                assert.is_nil(ok)
+                assert.are.equal("unexpected file in archive: " .. path, err)
+            end
+            assert.are.equal(0, #extracted)
+            assert.are.equal(0, #removed)
+        end)
+
+        it("reports an archive that cannot be opened", function()
+            mockArchiver({}, { open_error = "bad zip" })
+
+            local ok, err = updater._extractZip("/tmp/u.zip", "/plugins")
+
+            assert.is_nil(ok)
+            assert.are.equal("could not open archive: bad zip", err)
+        end)
+
+        it("reports an archive that is damaged partway through", function()
+            mockArchiver({ file("xray.koplugin/a.lua") }, { read_error = "truncated input" })
+
+            local ok, err = updater._extractZip("/tmp/u.zip", "/plugins")
+
+            assert.is_nil(ok)
+            assert.are.equal("truncated input", err)
+        end)
+
+        it("reports an archive with no files", function()
+            mockArchiver({})
+
+            local ok, err = updater._extractZip("/tmp/u.zip", "/plugins")
+
+            assert.is_nil(ok)
+            assert.are.equal("no plugin files in archive", err)
+        end)
+
+        it("falls back to unzip when ffi/archiver is unavailable", function()
+            package.loaded["ffi/archiver"] = nil
+            package.preload["ffi/archiver"] = function() error("not available") end
+
+            assert.is_true(updater._extractZip("/tmp/u.zip", "/plugins"))
+            assert.are.equal(1, #commands)
+            assert.is_truthy(commands[1]:find("^unzip %-o %-q"))
+
+            os.execute = function() return 256 end
+            local ok, err = updater._extractZip("/tmp/u.zip", "/plugins")
+            assert.is_nil(ok)
+            assert.are.equal("unzip failed (exit 256)", err)
+        end)
+    end)
+
+    describe("checkSilentForUpdates", function()
+        local orig_ffiutil, orig_datastorage
+        local scheduled = {}
+        local orig_schedule
+
+        before_each(function()
+            scheduled = {}
+            orig_schedule = UIManager.scheduleIn
+            UIManager.scheduleIn = function(_, delay, cb)
+                table.insert(scheduled, { delay = delay, cb = cb })
+            end
+        end)
+
+        after_each(function()
+            UIManager.scheduleIn = orig_schedule
+            package.loaded["ffi/util"] = orig_ffiutil
+        end)
+
+        it("forks subprocess when ffiutil.runInSubProcess is available and shows dialog on update", function()
+            local pid_started = 12345
+            local pipe_read_fd = 99
+            local sub_done = false
+            local terminated = false
+
+            package.loaded["ffi/util"] = {
+                runInSubProcess = function(child_fn, with_pipe)
+                    assert.is_true(with_pipe)
+                    return pid_started, pipe_read_fd
+                end,
+                isSubProcessDone = function(pid)
+                    return sub_done
+                end,
+                getNonBlockingReadSize = function(fd)
+                    return sub_done and 50 or 0
+                end,
+                readAllFromFD = function(fd)
+                    return '{"version": "99.0.0", "download_url": "https://example.com/dl.zip", "notes": "New version"}'
+                end,
+                terminateSubProcess = function(pid)
+                    terminated = true
+                end
+            }
+
+            local status_reported = nil
+            updater.checkSilentForUpdates(nil, false, {
+                on_done = function(status)
+                    status_reported = status
+                end
+            })
+
+            -- Poller scheduled
+            assert.are.equal(1, #scheduled)
+            assert.is_nil(status_reported)
+
+            -- Simulate subprocess completing
+            sub_done = true
+            scheduled[1].cb()
+
+            assert.are.equal("shown", status_reported)
+            local last = _G.ui_tracker.last_shown
+            assert.is_not_nil(last)
+            assert.are.equal("ButtonDialog", last.type)
+        end)
+
+        it("suppresses dialog when should_show returns false", function()
+            package.loaded["ffi/util"] = {
+                runInSubProcess = function(child_fn, with_pipe)
+                    return 12345, 99
+                end,
+                isSubProcessDone = function(pid) return true end,
+                getNonBlockingReadSize = function(fd) return 50 end,
+                readAllFromFD = function(fd)
+                    return '{"version": "99.0.0", "download_url": "https://example.com/dl.zip"}'
+                end,
+                terminateSubProcess = function() end
+            }
+
+            local status_reported = nil
+            updater.checkSilentForUpdates(nil, false, {
+                should_show = function() return false end,
+                on_done = function(status) status_reported = status end
+            })
+
+            assert.are.equal(1, #scheduled)
+            scheduled[1].cb()
+
+            assert.are.equal("suppressed_update", status_reported)
+            assert.is_nil(_G.ui_tracker.last_shown)
+        end)
+
+        it("reports error and terminates subprocess on timeout", function()
+            local terminated = false
+            package.loaded["ffi/util"] = {
+                runInSubProcess = function(child_fn, with_pipe)
+                    return 12345, 99
+                end,
+                isSubProcessDone = function(pid) return false end,
+                getNonBlockingReadSize = function(fd) return 0 end,
+                readAllFromFD = function() end,
+                terminateSubProcess = function() terminated = true end
+            }
+
+            local status_reported = nil
+            updater.checkSilentForUpdates(nil, false, {
+                on_done = function(status) status_reported = status end
+            })
+
+            -- Step through 90 poll loops
+            for i = 1, 90 do
+                local next_item = table.remove(scheduled, 1)
+                assert.is_not_nil(next_item)
+                next_item.cb()
+            end
+
+            assert.is_true(terminated)
+            assert.are.equal("error", status_reported)
         end)
     end)
 end)

@@ -52,6 +52,14 @@ describe("xray_data", function()
         it("should return false if names are unrelated", function()
             assert.is_false(xray_data:isMoreCompleteName("Sherlock", "Watson"))
         end)
+
+        it("should return false for possessive, relational, or partial-word matches", function()
+            assert.is_false(xray_data:isMoreCompleteName("Nicks Dad", "Nick"))
+            assert.is_false(xray_data:isMoreCompleteName("Nick's Dad", "Nick"))
+            assert.is_false(xray_data:isMoreCompleteName("Nick’s Dad", "Nick"))
+            assert.is_false(xray_data:isMoreCompleteName("Nicholas", "Nick"))
+            assert.is_true(xray_data:isMoreCompleteName("Nick Carraway", "Nick"))
+        end)
     end)
 
     describe("deduplicateByName", function()
@@ -67,6 +75,17 @@ describe("xray_data", function()
             for _, a in ipairs(result[1].aliases) do aliases[a:lower()] = true end
             assert.is_true(aliases["doctor"])
             assert.is_true(aliases["watson"])
+        end)
+
+        it("should keep distinct characters like Nick and Nicks Dad separate", function()
+            local list = {
+                { name = "Nick", aliases = {} },
+                { name = "Nicks Dad", aliases = {} }
+            }
+            local result = xray_data:deduplicateByName(list, "name")
+            assert.are.equal(2, #result)
+            assert.are.equal("Nick", result[1].name)
+            assert.are.equal("Nicks Dad", result[2].name)
         end)
     end)
 
@@ -183,6 +202,39 @@ describe("xray_data", function()
             assert.are.equal("Old Prior Guy", list[3].name)
             assert.are.equal("series_prior", list[3].source)
             assert.is_true(list[3].sort_order >= 10000)
+        end)
+    end)
+
+    describe("isExternalEntry and deduplicateByName external preservation", function()
+        it("identifies external entries while excluding ai and series_prior", function()
+            assert.is_true(xray_data:isExternalEntry({ name = "Paul", source = "external" }))
+            assert.is_true(xray_data:isExternalEntry({ name = "Paul", source = "bookorbit" }))
+            assert.is_false(xray_data:isExternalEntry({ name = "Paul", source = "ai" }))
+            assert.is_false(xray_data:isExternalEntry({ name = "Paul", source = "series_prior" }))
+            assert.is_false(xray_data:isExternalEntry({ name = "Paul" }))
+        end)
+
+        it("preserves external entry fields when an AI-generated duplicate is deduplicated", function()
+            local ext = {
+                name = "Paul",
+                aliases = { "Paul Atreides" },
+                role = "Imported Role",
+                description = "Imported bio",
+                source = "external",
+                states = { { chapter_index = 1, description = "Imported state 1" } },
+            }
+            local ai_dup = {
+                name = "Paul Atreides",
+                role = "AI Role",
+                description = "AI bio",
+                states = { { chapter_index = 2, description = "AI state 2" } },
+            }
+            local result = xray_data:deduplicateByName({ ext, ai_dup }, "name")
+            assert.are.equal(1, #result)
+            assert.are.equal("Paul", result[1].name)
+            assert.are.equal("Imported Role", result[1].role)
+            assert.are.equal("Imported bio", result[1].description)
+            assert.are.equal(1, #result[1].states)
         end)
     end)
 end)

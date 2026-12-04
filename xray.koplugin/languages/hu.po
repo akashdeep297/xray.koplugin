@@ -21,6 +21,10 @@ msgstr "AI lekérdezés kész!"
 msgid "ai_key_required"
 msgstr "MI API kulcs szükséges."
 
+# en-hash: a4e9e2c65cde081ec09ea25662b87feb
+msgid "ai_link_confirm_title"
+msgstr "Ugyanaz az entitás egy másik történetben?"
+
 # en-hash: ba33be58a8b8f658193f4b86c5e05b71
 msgid "ai_merge_confirm_title"
 msgstr "MI másolat észlelve"
@@ -37,9 +41,21 @@ msgstr "AI vizsgálat"
 msgid "ai_scanning_duplicates"
 msgstr "A MI másolatokat keres..."
 
+# en-hash: 92bf6045d6ab18f624a09ab3db94e6e8
+msgid "anthology_detected_status"
+msgstr "Jelenleg aktív: Antológia mód (%d történet észlelve)"
+
+# en-hash: 081e6ad774c306966efd2fc06ef87ca3
+msgid "anthology_other_entities_header"
+msgstr "Egyéb entitások"
+
+# en-hash: eeee17da3225436bc4496e9e65d9ced5
+msgid "anthology_this_story_header"
+msgstr "Ez a történet"
+
 # en-hash: ad608bec35300c1dbb0180723f2f6b9f
 msgid "ask_later"
-msgstr "Ask Later"
+msgstr "Kérdezze később"
 
 # en-hash: bff74eab9088ad053737e6f0d424ea7e
 msgid "author_born"
@@ -145,9 +161,13 @@ msgstr "Ismeretterjesztő"
 msgid "book_mode_saved"
 msgstr "Könyvmód mentve!"
 
-# en-hash: 9ea3cd79552afa39d886f96f4b101991
+# en-hash: ba510a2750d6c96af65ce56392f03d5b
 msgid "book_type_about"
-msgstr "A könyv típusa határozza meg, hogy a MI milyen kinyerési stratégiát használ, és mely funkciók érhetők el.\n\n- Szépirodalom: A történetre, a szereplőkre és a cselekmény idővonalára összpontosít.\n- Ismeretterjesztő: Kifejezésekre, fogalmakra és történelmi személyekre összpontosít.\n\nAz 'Automatikus felismerés' lehetővé teszi, hogy a MI döntsön az első lekérdezés után.\n\n[B]Megjegyzés:[/B] Ezt a beállítást [B]könyvenként[/B] mentjük. A manuális választás felülírja az automatikus felismerést vagy a globális beállításokat."
+msgstr "A könyv típusa meghatározza az alkalmazott MI-kinyerési stratégiát.\n\n[B]• Szépirodalom:[/B] Karakterekre, idővonalra és világépítésre fókuszál.\n[B]• Ismeretterjesztő:[/B] Műszaki kifejezésekre, fogalmakra és történelmi személyekre fókuszál.\n[B]• Antológia/Novellák:[/B] Az MI-kinyerést, entitáslistákat és duplikációkat az egyes történetekre korlátozza a tartalomjegyzék alapján.\n\n[B]Automatikus észlelés:[/B] Az MI dönt az [B]első[/B] lekérdezés után.\n\n[B]Megjegyzés:[/B] Ez a beállítás [B]könyvenként[/B] mentve. Az egyéni választás felülírja az automatikus észlelést vagy a globális beállításokat."
+
+# en-hash: 599cc5358bc649fda4a6e722366d9f3a
+msgid "book_type_anthology"
+msgstr "Antológia/Novellák"
 
 # en-hash: e67731741de13a0fcd235ea7630e8ebc
 msgid "book_type_auto"
@@ -160,6 +180,10 @@ msgstr "Szépirodalom"
 # en-hash: 314bf1da631aba7851556f01b79c3fef
 msgid "book_type_nonfiction"
 msgstr "Ismeretterjesztő"
+
+# en-hash: c02ca3d96fc7a1ba9384baf7ec55ba54
+msgid "book_type_redetect"
+msgstr "Antológia szerkezet újrafelismerése"
 
 # en-hash: 7deeb207a3f824e059410b7f6f118e60
 msgid "btn_clear_key"
@@ -227,7 +251,11 @@ msgstr "BEÁLLÍTVA"
 
 # en-hash: 70d9be9b139893aa6c69b5e77e614311
 msgid "confirm"
-msgstr "Confirm"
+msgstr "Megerősítés"
+
+# en-hash: b59432f3e47e0715eaed12d828c25efb
+msgid "confirm_anthology_omnibus"
+msgstr "Ez a könyv több regényt tartalmazó gyűjteménynek tűnik. Engedélyezi az Antológia módot (a karakterek és helyszínek regényenkénti szétválasztása)?"
 
 # en-hash: af56aa659f5ec4ce42bb02c3b75dd111
 msgid "confirm_clear_all_keys"
@@ -240,10 +268,6 @@ msgstr "Törli a beállított API-kulcsot a következőhöz: %s?"
 # en-hash: d3d2e617335f08df83599665eef8a418
 msgid "continue_in_background"
 msgstr "Bezárás"
-
-# en-hash: 9cfefed8fb9497baa5cd519d7d2bb5d7
-msgid "current_language"
-msgstr "hu"
 
 # en-hash: 97b9ad7336ac722cf16044cf603bfe10
 msgid "current_mode"
@@ -325,6 +349,38 @@ msgstr "A dokumentum nem érhető el"
 msgid "dont_ask_again"
 msgstr "Ne kérdezze újra"
 
+# en-hash: ac85b245abd78e8e8c6b73405ab9e6e2
+msgid "entity_bionic_note_full"
+msgstr "A Bionic Reading szétválasztja a szavakat a sorközi formázócímkék mentén, ami nem kompatibilis az entitások aláhúzásával.\n\nA legjobb teljesítmény érdekében használjon inkább gyors betűtípust."
+
+# en-hash: 93c29cefa5c33d79b352bbf0caa1b6cc
+msgid "entity_bionic_note_menu"
+msgstr "Megjegyzés: Nem kompatibilis a Bionic Reading funkcióval"
+
+# en-hash: 5be72f3e715f611fe47bd980268ba9e9
+msgid "entity_cache_refreshing_menu"
+msgstr "Gyorsítótárazott aláhúzások használata, frissítés…"
+
+# en-hash: 994d06622c761cbceb384fd10a0b53f3
+msgid "entity_cat_characters"
+msgstr "Karakterek"
+
+# en-hash: 60b01aa51c38e7a952d2760bf1584915
+msgid "entity_cat_historical_figures"
+msgstr "Történelmi személyek"
+
+# en-hash: eebd338ddbd547e41e4a1296de82963a
+msgid "entity_cat_locations"
+msgstr "Helyszínek"
+
+# en-hash: 6f1bf85c9ebb3c7fa26251e1e335e032
+msgid "entity_cat_terms"
+msgstr "Kifejezések"
+
+# en-hash: 7f8d44e56b29adc0723f9a93b50f757f
+msgid "entity_footnotes_enabled"
+msgstr "Entitás lábjegyzetek engedélyezése"
+
 # en-hash: 2593c7ce3ff937293feb1e61c152e551
 msgid "entity_label_characters"
 msgstr "szereplők"
@@ -333,9 +389,69 @@ msgstr "szereplők"
 msgid "entity_label_locations"
 msgstr "helyszínek"
 
+# en-hash: 2e507ae5d58861d457e684dfe05b9593
+msgid "entity_manual_scan_button"
+msgstr "Keresés/Újrakeresés"
+
+# en-hash: 36324dd0d3b8f85672997ee73d97df2c
+msgid "entity_mention_mode_all"
+msgstr "Minden említés az oldalon"
+
+# en-hash: 5c350c6e7c9b9cf91450fa218e6b41f5
+msgid "entity_mention_mode_first"
+msgstr "Csak az első említés az oldalon"
+
+# en-hash: fce740bb09cdf01950bef228e7c9eaca
+msgid "entity_mention_mode_title"
+msgstr "Említések megjelenítési módja"
+
+# en-hash: b9404d19e4d6eda964c4e8dc42e41bf0
+msgid "entity_new_feature_desc"
+msgstr "Az X-Ray aláhúzhatja a szereplőket, történelmi személyeket, helyszíneket és kifejezéseket a könyvben. Érintse meg a nevet a leírás megtekintéséhez az oldal elhagyása nélkül.\n\nA beállításokban módosítható: aláhúzás stílusa, felugró ablak típusa (buborék vagy panel), említések és kategóriák."
+
+# en-hash: 577648e5ec08d775a38c0cd140bc8664
+msgid "entity_new_feature_enable"
+msgstr "Aláhúzás engedélyezése"
+
+# en-hash: 298d15e5db70c2c72dd87d28e98f0ed8
+msgid "entity_new_feature_keep_disabled"
+msgstr "Kikapcsolva hagyás"
+
+# en-hash: 23cc0a0220ed5c21f92dd9ff994caaba
+msgid "entity_new_feature_title"
+msgstr "Entitás lábjegyzetek"
+
+# en-hash: 2f87b6e0ed7427b4a49f4e0836064b66
+msgid "entity_no_description"
+msgstr "Még nincs elérhető leírás."
+
 # en-hash: b972b14200d0fad941304c0b361a18f0
 msgid "entity_not_found"
 msgstr "'%s' nem található szereplőként vagy helyszínként."
+
+# en-hash: c6c71afd05ba6c709f781bebdb22b111
+msgid "entity_popup_style_footnote"
+msgstr "Lábjegyzet panel (Minden művelet)"
+
+# en-hash: 8646c8be3ff422d04e609616e0a3b9fd
+msgid "entity_popup_style_title"
+msgstr "Felugró ablak stílusa"
+
+# en-hash: f207506358ab76beee7772026219bc64
+msgid "entity_popup_style_tooltip"
+msgstr "Kompakt buborék"
+
+# en-hash: e13ea94df0db0d6ba838b2d1cc9cba92
+msgid "entity_scanning_book"
+msgstr "Lábjegyzetek keresése a könyvben..."
+
+# en-hash: 758d09329b7f85865be8292d836efe97
+msgid "entity_scanning_title"
+msgstr "X-Ray: Entitás lábjegyzetek"
+
+# en-hash: 37a611b3aed746b1f20cd611500496f2
+msgid "entity_style_settings"
+msgstr "Stílus és aláhúzás beállításai"
 
 # en-hash: 76a40e4f974fd895a0a2598c1cee28b4
 msgid "entity_type_character"
@@ -487,7 +603,7 @@ msgstr "Az Entitás-evolúció nyomon követi a karakterek, helyszínek és kife
 
 # en-hash: 8a193135a3bc4b4998dfc09f31602b3f
 msgid "evolution_title"
-msgstr "Evolúció"
+msgstr "Cselekményszál: %s"
 
 # en-hash: bd109e1437d54acaada2eb31eebd39d2
 msgid "extracting_more_characters"
@@ -509,11 +625,11 @@ msgstr "Nem található X-Ray adat a következőhöz: '%s'. Szeretné megkeresni
 msgid "fetch_successful"
 msgstr "Sikeres lekérdezés"
 
-# en-hash: 628671947a82f87c18a98ee9b6ff8b00
+# en-hash: 572e520194e629b3b906bb5b3e5bce2d
 msgid "fetching_ai"
-msgstr "X-Ray lekérése..."
+msgstr "Lekérdezés innen: %s..."
 
-# en-hash: cfecb2031470d0e28420642fc37ab55f
+# en-hash: 2b05ded75b73f463504a742fe3492e55
 msgid "fetching_author"
 msgstr "Szerzői információk lekérdezése innen: %s..."
 
@@ -540,6 +656,10 @@ msgstr "Teljes könyv mód"
 # en-hash: 224900ca5b99a949b6fe8a5c0360f5ff
 msgid "gemini_key_hint"
 msgstr "Adja meg ingyenes Gemini kulcsát a Google AI Studio-ból (AQ. vagy AIzaSy... kezdetű):"
+
+# en-hash: e743adccf6972021e1bbf252702394d8
+msgid "highlight_menu_btn"
+msgstr "Kiemelés menü"
 
 # en-hash: f850d33c4743163bf7e06b8fde0855a6
 msgid "horizon_1"
@@ -617,7 +737,7 @@ msgstr "Kedvencek"
 msgid "img_tab_series"
 msgstr "Sorozatok"
 
-# en-hash: be53a0541a6d36f6ecb879fa2c584b08
+# en-hash: 911af7aa209e00b49f3d6fd2afa92564
 msgid "img_untitled"
 msgstr "Kép"
 
@@ -708,6 +828,18 @@ msgstr "A nyelv megváltozott. Nyissa meg újra a menüt a változások megtekin
 # en-hash: 61057a0c84605444201929bdd72014f0
 msgid "later"
 msgstr "Később"
+
+# en-hash: 97e7c9a7d06eac006a28bf05467fcc8b
+msgid "link_button"
+msgstr "Linkelés"
+
+# en-hash: f3ccbc8f73b43395dfd0b05a4e26ad47
+msgid "link_same_as_label"
+msgstr "UGYANAZ, MINT"
+
+# en-hash: 61c92819aa4dda5e37773cf8116ee017
+msgid "link_this_story_label"
+msgstr "EZ A TÖRTÉNET"
 
 # en-hash: 94f97454f5a2c6bbca33f92d4818fcef
 msgid "linked_entries"
@@ -953,6 +1085,14 @@ msgstr "Kijelző és felület beállításai"
 msgid "menu_enter_custom_model"
 msgstr "Egyedi modell megadása..."
 
+# en-hash: 5d8cafb3474ef8ffde41bb6e85bf5acc
+msgid "menu_entity_categories"
+msgstr "Entitás kategóriák"
+
+# en-hash: 23cc0a0220ed5c21f92dd9ff994caaba
+msgid "menu_entity_footnotes"
+msgstr "Entitás lábjegyzetek"
+
 # en-hash: c78507f1735096000bbc8f4b4ddfc289
 msgid "menu_entity_ui_mode"
 msgstr "Entitásleírás stílusa"
@@ -1072,6 +1212,10 @@ msgstr "Felhő átjátszó (Ajánlott — bárhol működik)"
 # en-hash: cce94c5e2e1e515981d108a91b9a2bdc
 msgid "menu_setup_local"
 msgstr "Helyi Wi-Fi (Offline LAN)"
+
+# en-hash: a79d5f424342db40e3be1b3c3f8a2e73
+msgid "menu_story_toc_depth"
+msgstr "Antológia tartalomjegyzék szintje"
 
 # en-hash: 31d109d162629f8d0cfc8ce8316c0567
 msgid "menu_terms"
@@ -1203,7 +1347,7 @@ msgstr "Több egyezés a következőre: '%s'. Melyikre gondolt?"
 
 # en-hash: cafa45757baae6a9b3e4daafcc454e43
 msgid "new_feature"
-msgstr "New Feature"
+msgstr "Új funkció"
 
 # en-hash: 10ac3d04253ef7e1ddc73e6091c0cd55
 msgid "next"
@@ -1301,11 +1445,7 @@ msgstr "Történetív"
 msgid "paste_clipboard_confirm"
 msgstr "Használja a vágólapon található API kulcsot a(z) %s szolgáltatáshoz?"
 
-# en-hash: 607481fc96e754b33650eb171aac9447
-msgid "path"
-msgstr "plugins/xray.koplugin"
-
-# en-hash: 046763a0d64321194477604b7751c8e4
+# en-hash: 4a5e6fc7e545f448d7e82b67d987f61f
 msgid "pending_duplicates_prompt"
 msgstr "A MI %d lehetséges másolatot talált a legutóbbi lekérdezésből. Ellenőrzi most?"
 
@@ -1364,6 +1504,10 @@ msgstr "Következő fejezetek előgenerálása a háttérben online állapotban,
 # en-hash: dca66de2b9060580aeee1ad0b51381ac
 msgid "pregenerate_confirm_text"
 msgstr "Ez a folyamat sorban elemzi a könyv mind a(z) %d fejezetét a háttérben. Az újonnan felfedezett karakterállapotok, helyszínek és szószedeti kifejezések spoilermentesek maradnak az elérésükig.\n\nFolytatod?"
+
+# en-hash: 7c1e119b842516954f1738e63d2c2cca
+msgid "pregeneration_already_up_to_date"
+msgstr "Minden fejezet naprakész."
 
 # en-hash: 8474e54bad0a6acdfa4c577f3cce833b
 msgid "pregeneration_complete"
@@ -1433,6 +1577,10 @@ msgstr "X-Ray adatok újraépítése"
 msgid "refresh"
 msgstr "Frissítés"
 
+# en-hash: 50c6181a8ce0b168952945bc4029e90f
+msgid "regenerate_all"
+msgstr "Összes újra legenerálása"
+
 # en-hash: d98ac12774fca5c3cbaffe276840c55f
 msgid "reject_pair"
 msgstr "Elutasít"
@@ -1441,11 +1589,15 @@ msgstr "Elutasít"
 msgid "relookup_button"
 msgstr "Újra keresés erre: '%s'"
 
+# en-hash: 2b918509640736f9fbbb1648b9d5f754
+msgid "resume_remaining"
+msgstr "Folytatás (%d hátra)"
+
 # en-hash: 457dd55184faedb7885afd4009d70163
 msgid "review"
 msgstr "Ellenőrzés"
 
-# en-hash: c9cc8cce247e49bae79f15173ce97354
+# en-hash: 1ab68556edc631c3b7691ceeae8134ab
 msgid "save"
 msgstr "Mentés"
 
@@ -1573,7 +1725,31 @@ msgstr "Leállítás"
 msgid "stop_pregeneration"
 msgstr "Előkészítés leállítása"
 
-# en-hash: d725036d492c380f06f4eb32f5704bc9
+# en-hash: 582ff616b727759a2208c65b27b0d309
+msgid "story_recurring_pill"
+msgstr "Visszatérő"
+
+# en-hash: 245c5455c755c0a810c1dfbc60da7c46
+msgid "story_toc_depth_1"
+msgstr "1. szint (Legfelső szintű bejegyzések)"
+
+# en-hash: 50054c30f83995c52e0fae4b515ea541
+msgid "story_toc_depth_2"
+msgstr "2. szint (Részek/kötetek alatt)"
+
+# en-hash: 8f60a63315c55e659b1a2dd5064ceae8
+msgid "story_toc_depth_3"
+msgstr "3. szint"
+
+# en-hash: fe76430c4349276410380e48e785f48f
+msgid "story_toc_depth_auto"
+msgstr "Automatikus észlelés (ajánlott)"
+
+# en-hash: d5ab485b1eaa22b6fb5e355f48859545
+msgid "story_toc_depth_desc"
+msgstr "Válassza ki, melyik tartalomjegyzék-szint jelöli az egyes történeteket:"
+
+# en-hash: d7c6deb856024d209d52d833b9f4c95d
 msgid "term_not_found"
 msgstr "Nem található kifejezés a következőre: '%s'"
 
@@ -1591,15 +1767,15 @@ msgstr "Ez az oldal"
 
 # en-hash: f61824b403008733ff955da48052ee04
 msgid "unit_action_configure"
-msgstr "Configure Settings..."
+msgstr "Beállítások módosítása..."
 
 # en-hash: 6ee50812725a7a053ed2c5742c6ebfef
 msgid "unit_action_disable"
-msgstr "Disable Feature"
+msgstr "Funkció kikapcsolása"
 
 # en-hash: 074331092c85358cfa576b7c8424a94e
 msgid "unit_action_keep"
-msgstr "Keep Enabled (Default)"
+msgstr "Engedélyezve marad (Alapértelmezett)"
 
 # en-hash: fd380cdfeb02e89fd87e81a03440d1a4
 msgid "unit_auto_scan_about"
@@ -1741,13 +1917,25 @@ msgstr "Közepes"
 msgid "unit_manual_scan_button"
 msgstr "Keresés/Újrakeresés"
 
+# en-hash: b3b24cfd3d8eba59942f1fe0a82d13d5
+msgid "unit_scan_cancelled"
+msgstr "Mértékegység-vizsgálat megszakítva"
+
+# en-hash: c5021e0e3a163d2e9957e23b6f09619f
+msgid "unit_scan_running_menu"
+msgstr "Vizsgálat…"
+
+# en-hash: 617a73ce0c977a6adf8ef2de515180ab
+msgid "unit_scan_waiting_fetch"
+msgstr "A mértékegységek vizsgálata az X-Ray lekérés befejezése után indul el."
+
 # en-hash: b9f5c797ebbf55adccdd8539a65a0241
 msgid "unit_scan_written_disabled"
-msgstr "Disabled"
+msgstr "Letiltva"
 
 # en-hash: 00d23a76e43b46dae9ec7aa9dcbebb32
 msgid "unit_scan_written_enabled"
-msgstr "Enabled"
+msgstr "Engedélyezve"
 
 # en-hash: f8115ed7a0bb14ce3154f12ad441b614
 msgid "unit_scan_written_numbers"
@@ -1755,15 +1943,15 @@ msgstr "Írott számok keresése (pl. 'öt mérföld')"
 
 # en-hash: 984acb9f42ff774b4b3f5e00266cbd73
 msgid "unit_scan_written_numbers_about"
-msgstr "Scanning written-out numbers (like 'five miles') requires a second full-text pass. Skipping this pass on lower-powered devices (Kindle, Kobo, PocketBook) provides a 4x to 5x scan speedup and prevents startup freezes. On faster platforms like Android or desktops, there is no noticeable slowdown."
+msgstr "A betűvel kiírt számok (mint az 'öt mérföld') kereséséhez egy második teljes szöveges átvizsgálás szükséges. Ezen lépés kihagyása a gyengébb hardverű eszközökön (Kindle, Kobo, PocketBook) 4-5-szörös gyorsulást biztosít, és megelőzi az indítási fagyásokat. Gyorsabb platformokon, mint az Android vagy az asztali gépek, nincs észrevehető lassulás."
 
 # en-hash: 84a3adc7b758d5a4d9b4c438e9e0bfe8
 msgid "unit_scan_written_numbers_desc"
-msgstr "Scan for spelled-out numbers (e.g. 'five miles'):"
+msgstr "Keresés betűvel írt számokra (pl. 'öt mérföld'):"
 
 # en-hash: 41e615cb7654281a8e431c371a92311e
 msgid "unit_scan_written_numbers_title"
-msgstr "Scan Written Numbers"
+msgstr "Kiírt számok beolvasása"
 
 # en-hash: 59655846df0abfca05d478f9c0a18eb4
 msgid "unit_scanning_book"
@@ -1917,10 +2105,6 @@ msgstr "Újdonságok:"
 msgid "updating_ai"
 msgstr "X-Ray adatok frissítése..."
 
-# en-hash: 0d1b08c34858921bc7c662b228acb7ba
-msgid "val"
-msgstr "???"
-
 # en-hash: 1739e3ae6d734407aef8af879665b8ee
 msgid "validate_keys_title"
 msgstr "API kulcsok állapota és érvényesítése"
@@ -2037,9 +2221,17 @@ msgstr "ÜDVÖZLI AZ X-RAY"
 msgid "xray_disabled_label"
 msgstr "Kikapcsolva"
 
-# en-hash: 00d23a76e43b46dae9ec7aa9dcbebb32
-msgid "xray_enabled_label"
-msgstr "Bekapcsolva"
+# en-hash: f985e0d7d99a942354d25b3ca82e2dbd
+msgid "xray_mode_about"
+msgstr "Beállítja, hogyan működjön az X-Ray szövegkijelölés közben:\n\n• [B]Gomb a menüben:[/B] Hozzáad egy 'X-Ray' gombot a KOReader szótár és kiemelés menüihez.\n• [B]Automatikus felugró kiemeléskor:[/B] Azonnal megnyitja az X-Ray-t, ha olyan szót vagy nevet jelöl ki, amelyhez tartozik adat, kihagyva a kiemelés menüt. Ha nincs találat, a szokásos menü jelenik meg. A felugró ablakban bármikor használhatja a 'Kiemelés menü' gombot a kijelöléshez vagy szótárazáshoz.\n• [B]Letiltva:[/B] Elrejti az X-Ray keresőgombokat a szövegben."
+
+# en-hash: 9c80703132b544548dbcfcf70e216f38
+msgid "xray_mode_auto_popup_label"
+msgstr "Automatikus felugró kiemeléskor"
+
+# en-hash: eeb0673b42314cc5bb1f98be372c9eda
+msgid "xray_mode_button_label"
+msgstr "Gomb a menüben (alapértelmezett)"
 
 # en-hash: aa3045baed0aad489f96655b14b671ac
 msgid "xray_mode_desc"

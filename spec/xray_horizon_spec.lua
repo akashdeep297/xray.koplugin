@@ -3,6 +3,7 @@
 -- Issue #133 (Offline Prefetch Horizon), and Issue #150 (Spoiler-Free Boundaries).
 
 require("spec/spec_helper")
+local main_plugin = dofile("xray.koplugin/main.lua")
 local xray_ui = require("xray_ui")
 local xray_fetch = require("xray_fetch")
 local xray_mentions = require("xray_mentions")
@@ -13,6 +14,7 @@ describe("xray_horizon_spec", function()
 
     before_each(function()
         plugin = createMockPlugin()
+        for k, v in pairs(main_plugin) do plugin[k] = v end
         for k, v in pairs(xray_ui) do plugin[k] = v end
         for k, v in pairs(xray_fetch) do plugin[k] = v end
         for k, v in pairs(xray_mentions) do plugin[k] = v end
@@ -50,6 +52,16 @@ describe("xray_horizon_spec", function()
             assert.is_true(plugin:isEntityVisibleAtCurrentPosition(intro_char, 3, 70))
         end)
 
+        it("should accept page as an alias for page_hint in position gates", function()
+            local ext_char = {
+                name = "External Hero",
+                visible_from = { chapter_index = 2, page = 40 }
+            }
+            assert.is_false(plugin:isEntityVisibleAtCurrentPosition(ext_char, 2, 39))
+            assert.is_true(plugin:isEntityVisibleAtCurrentPosition(ext_char, 2, 40))
+            assert.is_true(plugin:isEntityVisibleAtCurrentPosition(ext_char, 3, 50))
+        end)
+
         it("should provide full parity across Locations and Terms", function()
             local loc = {
                 name = "Hidden Base",
@@ -72,6 +84,20 @@ describe("xray_horizon_spec", function()
             }
             plugin.ai_helper = { settings = { spoiler_setting = "full_book" } }
             assert.is_true(plugin:isEntityVisibleAtCurrentPosition(future_char, 1, 10))
+        end)
+
+        it("should keep legacy history-only entities visible on pages earlier than their fetch cursor", function()
+            local history_char = {
+                name = "Ebenezer Scrooge",
+                history = {
+                    { page = 7, description = "Stave 1 fetch" }
+                }
+            }
+            -- Ultra / incremental fetch stamps history[1].page with batch end (7),
+            -- so pages 1-6 of the same window must remain visible.
+            assert.is_true(plugin:isEntityVisibleAtCurrentPosition(history_char, 1, 1))
+            assert.is_true(plugin:isEntityVisibleAtCurrentPosition(history_char, 1, 2))
+            assert.is_true(plugin:isEntityVisibleAtCurrentPosition(history_char, 1, 7))
         end)
     end)
 
@@ -381,6 +407,45 @@ describe("xray_horizon_spec", function()
             assert.are.equal(2, shanker.states[1].chapter_index)
             assert.are.equal("Crucial Ally", shanker.states[2].role)
             assert.are.equal(3, shanker.states[2].chapter_index)
+
+            -- Batch responses carry timeline_event as a plain string (#157)
+            assert.are.equal(2, #plugin.timeline)
+            assert.are.equal("Chapter 2", plugin.timeline[1].chapter)
+            assert.are.equal("Event in chapter 2", plugin.timeline[1].event)
+            assert.are.equal(2, plugin.timeline[1].chapter_index)
+            assert.are.equal(40, plugin.timeline[1].page)
+            assert.are.equal("Chapter 3", plugin.timeline[2].chapter)
+            assert.are.equal("Event in chapter 3", plugin.timeline[2].event)
+        end)
+
+        it("should not duplicate a string timeline_event when a chapter is merged twice", function()
+            local ch = { toc_index = 4, title = "Chapter 4", page = 90 }
+            plugin:mergeSequentialChapterDelta({ timeline_event = "Event in chapter 4" }, ch, 4, true)
+            plugin:mergeSequentialChapterDelta({ timeline_event = "Event in chapter 4" }, ch, 4, true)
+
+            assert.are.equal(1, #plugin.timeline)
+            assert.are.equal("Event in chapter 4", plugin.timeline[1].event)
+        end)
+
+        it("should ignore empty or malformed timeline_event values", function()
+            plugin:mergeSequentialChapterDelta({ timeline_event = "" }, { toc_index = 5, title = "Chapter 5", page = 100 }, 5, true)
+            plugin:mergeSequentialChapterDelta({ timeline_event = 42 }, { toc_index = 6, title = "Chapter 6", page = 110 }, 6, true)
+            plugin:mergeSequentialChapterDelta({ timeline_event = { chapter = "Chapter 7" } }, { toc_index = 7, title = "Chapter 7", page = 120 }, 7, true)
+            plugin:mergeSequentialChapterDelta({ timeline_event = { event = "" } }, { toc_index = 8, title = "Chapter 8", page = 130 }, 8, true)
+            plugin:mergeSequentialChapterDelta({ timeline_event = { event = 5 } }, { toc_index = 9, title = "Chapter 9", page = 140 }, 9, true)
+
+            assert.are.equal(0, #plugin.timeline)
+        end)
+
+        it("should title a string timeline_event with the chapter title and keep an object event's own chapter", function()
+            plugin:mergeSequentialChapterDelta({ timeline_event = "String event" }, { toc_index = 10, title = "The Return", page = 150 }, 10, true)
+            plugin:mergeSequentialChapterDelta({ timeline_event = { chapter = "Interlude", event = "Object event" } }, { toc_index = 11, title = "Chapter 11", page = 160 }, 11, true)
+
+            assert.are.equal(2, #plugin.timeline)
+            assert.are.equal("The Return", plugin.timeline[1].chapter)
+            assert.are.equal("String event", plugin.timeline[1].event)
+            assert.are.equal("Interlude", plugin.timeline[2].chapter)
+            assert.are.equal("Object event", plugin.timeline[2].event)
         end)
     end)
 
@@ -719,6 +784,79 @@ describe("xray_horizon_spec", function()
             assert.are.equal("Cormoran Strike", overlay.items[1].name)
             assert.are.equal("Robin Ellacott", overlay.items[2].name)
             assert.are.equal("Emma Daniels", overlay.items[3].name)
+        end)
+
+        it("checkPrefetchHorizon halts early when silent network route is unavailable", function()
+            local orig_net = package.loaded["ui/network/manager"]
+            package.loaded["ui/network/manager"] = {
+                isConnected = function() return false end,
+                hasDefaultRoute = function() return false end,
+                isOnline = function() return false end,
+            }
+
+            local queue_called = false
+            plugin.queueSequentialChapterScan = function()
+                queue_called = true
+            end
+            plugin.ai_helper = {
+                settings = { prefetch_horizon_chapters = 2 },
+                hasApiKey = function() return true end,
+            }
+            plugin._getFlatToc = function()
+                return { { title = "Ch 1", page = 1 }, { title = "Ch 2", page = 20 } }
+            end
+
+            plugin:checkPrefetchHorizon()
+            assert.is_false(queue_called)
+
+            package.loaded["ui/network/manager"] = orig_net
+        end)
+    end)
+
+    describe("series_prior visibility (Issue #176)", function()
+        it("shows a term whose prior-book section is only in definition", function()
+            plugin.ai_helper = { settings = { spoiler_setting = "spoiler_free" } }
+            local term = {
+                name = "Stormlight", is_series = true, from_series = true,
+                description = "Magic energy.",
+                definition = "Magic energy.\n\n[From Book 1] Magic energy.",
+                visible_from = { chapter_index = 14, page_hint = 280 },
+            }
+            assert.is_true(plugin:isEntityVisibleAtCurrentPosition(term, 1, 1))
+        end)
+
+        it("shows series_prior locations and terms at Chapter 1 Page 1 even with legacy Book 1 gates and no [From Book N] prefix", function()
+            local plugin = createMockPlugin()
+            local xray_horizon = require("xray_horizon")
+            for k, v in pairs(xray_horizon) do
+                plugin[k] = v
+            end
+            plugin.ai_helper = {
+                settings = { spoiler_setting = "spoiler_free" }
+            }
+
+            local prior_loc = {
+                name = "Shattered Plains",
+                description = "A vast plateau region.",
+                source = "series_prior",
+                is_series = true,
+                from_series = true,
+                visible_from = { chapter_index = 12, page_hint = 250 },
+                states = {
+                    { chapter_index = 12, page_hint = 250, description = "A vast plateau region." }
+                }
+            }
+            local prior_term = {
+                name = "Stormlight",
+                definition = "Magical energy from highstorms.",
+                source = "series_prior",
+                is_series = true,
+                from_series = true,
+                visible_from = { chapter_index = 8, page_hint = 160 },
+            }
+
+            assert.is_true(plugin:isEntityVisibleAtCurrentPosition(prior_loc, 1, 1))
+            assert.is_true(plugin:isEntityVisibleAtCurrentPosition(prior_term, 1, 1))
         end)
     end)
 end)

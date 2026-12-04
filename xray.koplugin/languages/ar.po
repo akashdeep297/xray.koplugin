@@ -21,6 +21,10 @@ msgstr "اكتمل جلب الذكاء الاصطناعي!"
 msgid "ai_key_required"
 msgstr "مطلوب مفتاح API للذكاء الاصطناعي."
 
+# en-hash: a4e9e2c65cde081ec09ea25662b87feb
+msgid "ai_link_confirm_title"
+msgstr "نفس الكيان في قصة أخرى؟"
+
 # en-hash: ba33be58a8b8f658193f4b86c5e05b71
 msgid "ai_merge_confirm_title"
 msgstr "تم الكشف عن تكرار بواسطة الذكاء الاصطناعي"
@@ -37,9 +41,21 @@ msgstr "فحص بالذكاء الاصطناعي"
 msgid "ai_scanning_duplicates"
 msgstr "يقوم الذكاء الاصطناعي بالبحث عن التكرارات..."
 
+# en-hash: 92bf6045d6ab18f624a09ab3db94e6e8
+msgid "anthology_detected_status"
+msgstr "نشط حالياً: وضع المختارات (تم اكتشاف %d قصص)"
+
+# en-hash: 081e6ad774c306966efd2fc06ef87ca3
+msgid "anthology_other_entities_header"
+msgstr "كيانات أخرى"
+
+# en-hash: eeee17da3225436bc4496e9e65d9ced5
+msgid "anthology_this_story_header"
+msgstr "هذه القصة"
+
 # en-hash: ad608bec35300c1dbb0180723f2f6b9f
 msgid "ask_later"
-msgstr "Ask Later"
+msgstr "اسأل لاحقاً"
 
 # en-hash: bff74eab9088ad053737e6f0d424ea7e
 msgid "author_born"
@@ -145,9 +161,13 @@ msgstr "غير خيالي"
 msgid "book_mode_saved"
 msgstr "تم حفظ وضع الكتاب!"
 
-# en-hash: 9ea3cd79552afa39d886f96f4b101991
+# en-hash: ba510a2750d6c96af65ce56392f03d5b
 msgid "book_type_about"
-msgstr "يحدد نوع الكتاب استراتيجية استخراج الذكاء الاصطناعي المستخدمة والميزات المتاحة.\n\n- خيال: يركز على السرد والشخصيات والمخطط الزمني للحبكة.\n- غير خيالي: يركز على المصطلحات والمفاهيم والشخصيات التاريخية.\n\nسيسمح 'الكشف التلقائي' للذكاء الاصطناعي باتخاذ القرار بعد الجلب الأول.\n\n[B]ملاحظة:[/B] يتم حفظ هذا الإعداد [B]لكل كتاب[/B]. ويؤدي الاختيار المخصص إلى إلغاء الكشف التلقائي أو الإعدادات العامة."
+msgstr "يحدد نوع الكتاب استراتيجية استخراج الذكاء الاصطناعي المستخدمة.\n\n[B]• خيالي:[/B] يركز على الشخصيات، والجدول الزمني، ومصطلحات بناء العالم (الفصائل، التعاويذ، التقاليد، إلخ).\n[B]• غير خيالي:[/B] يركز على المصطلحات التقنية والمفاهيم والشخصيات التاريخية.\n[B]• مختارات/قصص قصيرة:[/B] يحدد نطاق استخراج الذكاء الاصطناعي وقوائم الكيانات ودمج التكرارات لكل قصة على حدة بناءً على جدول المحتويات.\n\n[B]كشف تلقائي[/B] سيسمح للذكاء الاصطناعي بالقرار بعد [B]أول[/B] عملية جلب.\n\n[B]ملاحظة:[/B] يتم حفظ هذا الإعداد [B]لكل كتاب[/B]. الخيار المخصص يتجاوز الكشف التلقائي الافتراضي أو الإعدادات العالمية."
+
+# en-hash: 599cc5358bc649fda4a6e722366d9f3a
+msgid "book_type_anthology"
+msgstr "مختارات/قصص قصيرة"
 
 # en-hash: e67731741de13a0fcd235ea7630e8ebc
 msgid "book_type_auto"
@@ -160,6 +180,10 @@ msgstr "خيال"
 # en-hash: 314bf1da631aba7851556f01b79c3fef
 msgid "book_type_nonfiction"
 msgstr "غير خيالي"
+
+# en-hash: c02ca3d96fc7a1ba9384baf7ec55ba54
+msgid "book_type_redetect"
+msgstr "إعادة اكتشاف هيكلية المختارات"
 
 # en-hash: 7deeb207a3f824e059410b7f6f118e60
 msgid "btn_clear_key"
@@ -211,7 +235,7 @@ msgstr "إغلاق"
 
 # en-hash: 400a15f44cdb7cf1b903d40d661c98c4
 msgid "cloud_setup_title"
-msgstr "Connect via Phone/PC"
+msgstr "الاتصال عبر الهاتف/الكمبيوتر"
 
 # en-hash: 3441bb13db3b069cccbba18579ae99f2
 msgid "config_default_gemini"
@@ -227,7 +251,11 @@ msgstr "معين"
 
 # en-hash: 70d9be9b139893aa6c69b5e77e614311
 msgid "confirm"
-msgstr "Confirm"
+msgstr "تأكيد"
+
+# en-hash: b59432f3e47e0715eaed12d828c25efb
+msgid "confirm_anthology_omnibus"
+msgstr "يبدو أن هذا الكتاب عبارة عن مجموعة روايات (Omnibus). هل تود تفعيل وضع المختارات (فصل الشخصيات والأماكن حسب الرواية)؟"
 
 # en-hash: af56aa659f5ec4ce42bb02c3b75dd111
 msgid "confirm_clear_all_keys"
@@ -240,10 +268,6 @@ msgstr "مسح مفتاح API المهيأ لـ %s؟"
 # en-hash: d3d2e617335f08df83599665eef8a418
 msgid "continue_in_background"
 msgstr "إغلاق"
-
-# en-hash: 9cfefed8fb9497baa5cd519d7d2bb5d7
-msgid "current_language"
-msgstr "ar"
 
 # en-hash: 97b9ad7336ac722cf16044cf603bfe10
 msgid "current_mode"
@@ -325,6 +349,38 @@ msgstr "المستند غير متوفر"
 msgid "dont_ask_again"
 msgstr "لا تسألني مرة أخرى"
 
+# en-hash: ac85b245abd78e8e8c6b73405ab9e6e2
+msgid "entity_bionic_note_full"
+msgstr "تعمل القراءة البيونيكية (Bionic Reading) على تقسيم الكلمات عبر وسوم التنسيق المضمنة، وهو ما لا يتوافق مع الخطوط السفلية للكيانات.\n\nاستخدم خطاً سريعاً بدلاً من ذلك للحصول على أفضل أداء."
+
+# en-hash: 93c29cefa5c33d79b352bbf0caa1b6cc
+msgid "entity_bionic_note_menu"
+msgstr "ملاحظة: غير متوافق مع القراءة البيونيكية"
+
+# en-hash: 5be72f3e715f611fe47bd980268ba9e9
+msgid "entity_cache_refreshing_menu"
+msgstr "استخدام الخطوط السفلية المخزنة، جارٍ التحديث..."
+
+# en-hash: 994d06622c761cbceb384fd10a0b53f3
+msgid "entity_cat_characters"
+msgstr "الشخصيات"
+
+# en-hash: 60b01aa51c38e7a952d2760bf1584915
+msgid "entity_cat_historical_figures"
+msgstr "شخصيات تاريخية"
+
+# en-hash: eebd338ddbd547e41e4a1296de82963a
+msgid "entity_cat_locations"
+msgstr "المواقع"
+
+# en-hash: 6f1bf85c9ebb3c7fa26251e1e335e032
+msgid "entity_cat_terms"
+msgstr "المصطلحات"
+
+# en-hash: 7f8d44e56b29adc0723f9a93b50f757f
+msgid "entity_footnotes_enabled"
+msgstr "تمكين حواشي الكيانات"
+
 # en-hash: 2593c7ce3ff937293feb1e61c152e551
 msgid "entity_label_characters"
 msgstr "الشخصيات"
@@ -333,9 +389,69 @@ msgstr "الشخصيات"
 msgid "entity_label_locations"
 msgstr "المواقع"
 
+# en-hash: 2e507ae5d58861d457e684dfe05b9593
+msgid "entity_manual_scan_button"
+msgstr "مسح/إعادة مسح"
+
+# en-hash: 36324dd0d3b8f85672997ee73d97df2c
+msgid "entity_mention_mode_all"
+msgstr "جميع الإشارات في الصفحة"
+
+# en-hash: 5c350c6e7c9b9cf91450fa218e6b41f5
+msgid "entity_mention_mode_first"
+msgstr "الإشارة الأولى في الصفحة فقط"
+
+# en-hash: fce740bb09cdf01950bef228e7c9eaca
+msgid "entity_mention_mode_title"
+msgstr "وضع عرض الإشارات"
+
+# en-hash: b9404d19e4d6eda964c4e8dc42e41bf0
+msgid "entity_new_feature_desc"
+msgstr "يمكن لـ X-Ray تسطير الشخصيات والشخصيات التاريخية والأماكن والمصطلحات في كتبك. انقر على أي اسم لعرض وصفه دون مغادرة صفحتك.\n\nقابل للتخصيص في الإعدادات: نمط التسطير، ونوع النافذة المنبثقة (فقاعة أو لوحة)، والإشارات، والفئات."
+
+# en-hash: 577648e5ec08d775a38c0cd140bc8664
+msgid "entity_new_feature_enable"
+msgstr "تفعيل التسطير"
+
+# en-hash: 298d15e5db70c2c72dd87d28e98f0ed8
+msgid "entity_new_feature_keep_disabled"
+msgstr "إبقاء معطل"
+
+# en-hash: 23cc0a0220ed5c21f92dd9ff994caaba
+msgid "entity_new_feature_title"
+msgstr "حواشي الكيانات"
+
+# en-hash: 2f87b6e0ed7427b4a49f4e0836064b66
+msgid "entity_no_description"
+msgstr "لا يوجد وصف متاح حتى الآن."
+
 # en-hash: b972b14200d0fad941304c0b361a18f0
 msgid "entity_not_found"
 msgstr "لم يتم العثور على '%s' كشخصية أو موقع."
+
+# en-hash: c6c71afd05ba6c709f781bebdb22b111
+msgid "entity_popup_style_footnote"
+msgstr "لوحة الحاشية (إجراءات كاملة)"
+
+# en-hash: 8646c8be3ff422d04e609616e0a3b9fd
+msgid "entity_popup_style_title"
+msgstr "نمط عرض النافذة المنبثقة"
+
+# en-hash: f207506358ab76beee7772026219bc64
+msgid "entity_popup_style_tooltip"
+msgstr "تلميح مضغوط (فقاعة)"
+
+# en-hash: e13ea94df0db0d6ba838b2d1cc9cba92
+msgid "entity_scanning_book"
+msgstr "جاري مسح الكتاب بحثًا عن الحواشي..."
+
+# en-hash: 758d09329b7f85865be8292d836efe97
+msgid "entity_scanning_title"
+msgstr "X-Ray: حواشي الكيانات"
+
+# en-hash: 37a611b3aed746b1f20cd611500496f2
+msgid "entity_style_settings"
+msgstr "إعدادات النمط والتسطير"
 
 # en-hash: 76a40e4f974fd895a0a2598c1cee28b4
 msgid "entity_type_character"
@@ -487,7 +603,7 @@ msgstr "تتبع تطور الكيانات كيف تتطور الشخصيات و
 
 # en-hash: 8a193135a3bc4b4998dfc09f31602b3f
 msgid "evolution_title"
-msgstr "التطور"
+msgstr "قوس القصة: %s"
 
 # en-hash: bd109e1437d54acaada2eb31eebd39d2
 msgid "extracting_more_characters"
@@ -509,11 +625,11 @@ msgstr "لم يتم العثور على بيانات X-Ray لـ '%s'. هل تر�
 msgid "fetch_successful"
 msgstr "تم الجلب بنجاح"
 
-# en-hash: 628671947a82f87c18a98ee9b6ff8b00
+# en-hash: 572e520194e629b3b906bb5b3e5bce2d
 msgid "fetching_ai"
-msgstr "جاري جلب X-Ray..."
+msgstr "جارٍ الجلب من %s..."
 
-# en-hash: cfecb2031470d0e28420642fc37ab55f
+# en-hash: 2b05ded75b73f463504a742fe3492e55
 msgid "fetching_author"
 msgstr "جاري جلب معلومات المؤلف من %s..."
 
@@ -540,6 +656,10 @@ msgstr "وضع الكتاب الكامل"
 # en-hash: 224900ca5b99a949b6fe8a5c0360f5ff
 msgid "gemini_key_hint"
 msgstr "أدخل مفتاح Gemini المجاني من Google AI Studio (يبدأ بـ AQ. أو AIzaSy...):"
+
+# en-hash: e743adccf6972021e1bbf252702394d8
+msgid "highlight_menu_btn"
+msgstr "قائمة التظليل"
 
 # en-hash: f850d33c4743163bf7e06b8fde0855a6
 msgid "horizon_1"
@@ -617,7 +737,7 @@ msgstr "المفضلة"
 msgid "img_tab_series"
 msgstr "السلاسل"
 
-# en-hash: be53a0541a6d36f6ecb879fa2c584b08
+# en-hash: 911af7aa209e00b49f3d6fd2afa92564
 msgid "img_untitled"
 msgstr "صورة"
 
@@ -709,6 +829,18 @@ msgstr "تغيرت اللغة. أعد فتح القائمة لرؤية التغ�
 msgid "later"
 msgstr "لاحقًا"
 
+# en-hash: 97e7c9a7d06eac006a28bf05467fcc8b
+msgid "link_button"
+msgstr "ربط"
+
+# en-hash: f3ccbc8f73b43395dfd0b05a4e26ad47
+msgid "link_same_as_label"
+msgstr "نفس الشيء كـ"
+
+# en-hash: 61c92819aa4dda5e37773cf8116ee017
+msgid "link_this_story_label"
+msgstr "هذه القصة"
+
 # en-hash: 94f97454f5a2c6bbca33f92d4818fcef
 msgid "linked_entries"
 msgstr "الإدخالات المرتبطة"
@@ -735,7 +867,7 @@ msgstr "مرتبط مع: %s"
 
 # en-hash: 08ea860427184895725e398c5ef821b1
 msgid "local_setup_title"
-msgstr "Connect via Local Wi-Fi"
+msgstr "الاتصال عبر شبكة Wi-Fi محلية"
 
 # en-hash: db644ab64bb392cf0d28dfd9cc2c0372
 msgid "log_empty"
@@ -953,6 +1085,14 @@ msgstr "إعدادات الشاشة وواجهة المستخدم"
 msgid "menu_enter_custom_model"
 msgstr "أدخل نموذجًا مخصصًا..."
 
+# en-hash: 5d8cafb3474ef8ffde41bb6e85bf5acc
+msgid "menu_entity_categories"
+msgstr "فئات الكيانات"
+
+# en-hash: 23cc0a0220ed5c21f92dd9ff994caaba
+msgid "menu_entity_footnotes"
+msgstr "حواشي الكيانات"
+
 # en-hash: c78507f1735096000bbc8f4b4ddfc289
 msgid "menu_entity_ui_mode"
 msgstr "نمط وصف الكيان"
@@ -1059,7 +1199,7 @@ msgstr "سياق السلسلة"
 
 # en-hash: c1cd902a55171a323ff6504b0dfdb405
 msgid "menu_set_keys_device"
-msgstr "Set API Key from Phone/PC"
+msgstr "تعيين مفتاح API من الهاتف/الكمبيوتر"
 
 # en-hash: f4f70727dc34561dfde1a3c529b6205c
 msgid "menu_settings"
@@ -1067,11 +1207,15 @@ msgstr "الإعدادات"
 
 # en-hash: 476ca4e2e359e5560dc4ab4ead44725c
 msgid "menu_setup_cloud"
-msgstr "Cloud Relay (Recommended — works anywhere)"
+msgstr "ترحيل السحابة (موصى به — يعمل في أي مكان)"
 
 # en-hash: cce94c5e2e1e515981d108a91b9a2bdc
 msgid "menu_setup_local"
-msgstr "Local Wi-Fi (Offline LAN)"
+msgstr "شبكة Wi-Fi محلية (LAN غير متصلة)"
+
+# en-hash: a79d5f424342db40e3be1b3c3f8a2e73
+msgid "menu_story_toc_depth"
+msgstr "مستوى جدول المحتويات لقصص المختارات"
 
 # en-hash: 31d109d162629f8d0cfc8ce8316c0567
 msgid "menu_terms"
@@ -1203,7 +1347,7 @@ msgstr "تطابقات متعددة لـ '%s'. أيهم تقصد؟"
 
 # en-hash: cafa45757baae6a9b3e4daafcc454e43
 msgid "new_feature"
-msgstr "New Feature"
+msgstr "ميزة جديدة"
 
 # en-hash: 10ac3d04253ef7e1ddc73e6091c0cd55
 msgid "next"
@@ -1301,11 +1445,7 @@ msgstr "مسار القصة"
 msgid "paste_clipboard_confirm"
 msgstr "هل تريد استخدام مفتاح API الموجود في الحافظة لـ %s؟"
 
-# en-hash: 607481fc96e754b33650eb171aac9447
-msgid "path"
-msgstr "plugins/xray.koplugin"
-
-# en-hash: 046763a0d64321194477604b7751c8e4
+# en-hash: 4a5e6fc7e545f448d7e82b67d987f61f
 msgid "pending_duplicates_prompt"
 msgstr "وجد الذكاء الاصطناعي %d تكرارًا محتملاً من الجلب الأخير. هل تريد المراجعة الآن؟"
 
@@ -1364,6 +1504,10 @@ msgstr "توليد الفصول القادمة مسبقًا في الخلفية 
 # en-hash: dca66de2b9060580aeee1ad0b51381ac
 msgid "pregenerate_confirm_text"
 msgstr "سيؤدي هذا إلى مسح وتحليل جميع الفصول البالغ عددها %d في الخلفية. ستظل حالات الشخصيات والمواقع ومصطلحات المسرد المكتشفة حديثًا خالية من الحرق حتى تصل إليها.\n\nهل ترغب في المتابعة؟"
+
+# en-hash: 7c1e119b842516954f1738e63d2c2cca
+msgid "pregeneration_already_up_to_date"
+msgstr "جميع الفصول محدثة بالفعل."
 
 # en-hash: 8474e54bad0a6acdfa4c577f3cce833b
 msgid "pregeneration_complete"
@@ -1433,6 +1577,10 @@ msgstr "إعادة بناء بيانات X-Ray"
 msgid "refresh"
 msgstr "تحديث"
 
+# en-hash: 50c6181a8ce0b168952945bc4029e90f
+msgid "regenerate_all"
+msgstr "إعادة إنشاء الكل"
+
 # en-hash: d98ac12774fca5c3cbaffe276840c55f
 msgid "reject_pair"
 msgstr "رفض"
@@ -1441,11 +1589,15 @@ msgstr "رفض"
 msgid "relookup_button"
 msgstr "إعادة البحث عن '%s'"
 
+# en-hash: 2b918509640736f9fbbb1648b9d5f754
+msgid "resume_remaining"
+msgstr "استئناف (%d متبقي)"
+
 # en-hash: 457dd55184faedb7885afd4009d70163
 msgid "review"
 msgstr "مراجعة"
 
-# en-hash: c9cc8cce247e49bae79f15173ce97354
+# en-hash: 1ab68556edc631c3b7691ceeae8134ab
 msgid "save"
 msgstr "حفظ"
 
@@ -1573,7 +1725,31 @@ msgstr "إيقاف"
 msgid "stop_pregeneration"
 msgstr "إيقاف الإنشاء المسبق"
 
-# en-hash: d725036d492c380f06f4eb32f5704bc9
+# en-hash: 582ff616b727759a2208c65b27b0d309
+msgid "story_recurring_pill"
+msgstr "متكرر"
+
+# en-hash: 245c5455c755c0a810c1dfbc60da7c46
+msgid "story_toc_depth_1"
+msgstr "المستوى 1 (الإدخالات ذات المستوى الأعلى)"
+
+# en-hash: 50054c30f83995c52e0fae4b515ea541
+msgid "story_toc_depth_2"
+msgstr "المستوى 2 (تحت الأجزاء/المجلدات)"
+
+# en-hash: 8f60a63315c55e659b1a2dd5064ceae8
+msgid "story_toc_depth_3"
+msgstr "المستوى 3"
+
+# en-hash: fe76430c4349276410380e48e785f48f
+msgid "story_toc_depth_auto"
+msgstr "كشف تلقائي (موصى به)"
+
+# en-hash: d5ab485b1eaa22b6fb5e355f48859545
+msgid "story_toc_depth_desc"
+msgstr "اختر مستوى جدول المحتويات الذي يمثل القصص الفردية:"
+
+# en-hash: d7c6deb856024d209d52d833b9f4c95d
 msgid "term_not_found"
 msgstr "لم يتم العثور على مصطلح يطابق '%s'"
 
@@ -1591,15 +1767,15 @@ msgstr "هذه الصفحة"
 
 # en-hash: f61824b403008733ff955da48052ee04
 msgid "unit_action_configure"
-msgstr "Configure Settings..."
+msgstr "تكوين الإعدادات..."
 
 # en-hash: 6ee50812725a7a053ed2c5742c6ebfef
 msgid "unit_action_disable"
-msgstr "Disable Feature"
+msgstr "تعطيل الميزة"
 
 # en-hash: 074331092c85358cfa576b7c8424a94e
 msgid "unit_action_keep"
-msgstr "Keep Enabled (Default)"
+msgstr "الإبقاء مفعلاً (افتراضي)"
 
 # en-hash: fd380cdfeb02e89fd87e81a03440d1a4
 msgid "unit_auto_scan_about"
@@ -1740,6 +1916,18 @@ msgstr "متوسط"
 # en-hash: 2e507ae5d58861d457e684dfe05b9593
 msgid "unit_manual_scan_button"
 msgstr "مسح/إعادة مسح"
+
+# en-hash: b3b24cfd3d8eba59942f1fe0a82d13d5
+msgid "unit_scan_cancelled"
+msgstr "تم إلغاء فحص الوحدات"
+
+# en-hash: c5021e0e3a163d2e9957e23b6f09619f
+msgid "unit_scan_running_menu"
+msgstr "جارٍ الفحص…"
+
+# en-hash: 617a73ce0c977a6adf8ef2de515180ab
+msgid "unit_scan_waiting_fetch"
+msgstr "سيبدأ فحص الوحدات بعد اكتمال جلب X-Ray."
 
 # en-hash: b9f5c797ebbf55adccdd8539a65a0241
 msgid "unit_scan_written_disabled"
@@ -1917,10 +2105,6 @@ msgstr "ما الجديد:"
 msgid "updating_ai"
 msgstr "جاري تحديث بيانات X-Ray..."
 
-# en-hash: 0d1b08c34858921bc7c662b228acb7ba
-msgid "val"
-msgstr "???"
-
 # en-hash: 1739e3ae6d734407aef8af879665b8ee
 msgid "validate_keys_title"
 msgstr "حالة والتحقق من مفاتيح API"
@@ -2037,9 +2221,17 @@ msgstr "مرحبًا بك في X-RAY"
 msgid "xray_disabled_label"
 msgstr "معطل"
 
-# en-hash: 00d23a76e43b46dae9ec7aa9dcbebb32
-msgid "xray_enabled_label"
-msgstr "ممكن"
+# en-hash: f985e0d7d99a942354d25b3ca82e2dbd
+msgid "xray_mode_about"
+msgstr "يتحكم في كيفية دمج X-Ray مع اختيار النص أثناء القراءة:\n\n• [B]زر في القائمة:[/B] يضيف زر 'X-Ray' إلى قواميس KOReader وقوائم التظليل.\n• [B]نافذة منبثقة تلقائية عند التظليل:[/B] يفتح X-Ray فوراً عند تحديد كلمة أو اسم يحتوي على بيانات X-Ray، متخطياً قائمة التظليل. إذا لم تتوفر بيانات X-Ray، تظهر القائمة العادية. استخدم زر 'قائمة التظليل' داخل النافذة المنبثقة في أي وقت لتظليل الكلمة أو البحث عنها في القاموس.\n• [B]معطل:[/B] يخفي أزرار البحث الخاصة بـ X-Ray داخل النص."
+
+# en-hash: 9c80703132b544548dbcfcf70e216f38
+msgid "xray_mode_auto_popup_label"
+msgstr "نافذة منبثقة تلقائية عند التظليل"
+
+# en-hash: eeb0673b42314cc5bb1f98be372c9eda
+msgid "xray_mode_button_label"
+msgstr "زر في القائمة (افتراضي)"
 
 # en-hash: aa3045baed0aad489f96655b14b671ac
 msgid "xray_mode_desc"

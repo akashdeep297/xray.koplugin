@@ -10,6 +10,7 @@ local plugin_path = ((...) or ""):match("(.-)[^%.]+$") or ""
 local ok_xl, XRayLogger = pcall(require, plugin_path .. "xray_logger")
 local ok_xc, XRayConfig = pcall(require, plugin_path .. "xray_config")
 local utils = require(plugin_path .. "xray_utils")
+local conductor = require(plugin_path .. "xray_conductor")
 
 
 local XRayPlugin = (ok_wc and WidgetContainer and WidgetContainer.extend) and WidgetContainer:extend{
@@ -36,7 +37,6 @@ local function applyMixin(target, source)
     end
 end
 
-local findUnitConverterMenuPath
 
 local function safeRequireMixin(name)
     local ok, mod = pcall(require, plugin_path .. name)
@@ -52,6 +52,11 @@ safeRequireMixin("xray_ui")
 safeRequireMixin("xray_fetch")
 safeRequireMixin("xray_mentions")
 safeRequireMixin("xray_unitscanner")
+safeRequireMixin("xray_entityscanner")
+safeRequireMixin("xray_anthology")
+safeRequireMixin("xray_booktype")
+safeRequireMixin("xray_style_cards")
+safeRequireMixin("xray_menu_builder")
 
 
 function XRayPlugin:init()
@@ -134,6 +139,10 @@ function XRayPlugin:init()
     if self.ai_helper.settings and self.ai_helper.settings.xray_mode_enabled ~= nil then
         self.xray_mode_enabled = self.ai_helper.settings.xray_mode_enabled
     end
+    self.xray_auto_popup = false
+    if self.ai_helper.settings and self.ai_helper.settings.xray_auto_popup ~= nil then
+        self.xray_auto_popup = (self.ai_helper.settings.xray_auto_popup == true)
+    end
 
     -- Auto-fetch on chapter change (session state)
     self.last_auto_chapter = nil
@@ -176,6 +185,8 @@ function XRayPlugin:init()
     -- Standalone Image Manager
     local ImageManager = require(plugin_path .. "xray_imagemanager")
     self.image_manager = ImageManager:new(self)
+
+    conductor.register(self)
     
     self:log("XRayPlugin: Initialized with language: " .. self.loc:getLanguage())
     self:onDispatcherRegisterActions()
@@ -241,8 +252,12 @@ function XRayPlugin:init()
                 callback = self:_buildXRayDictButton(nil).callback,
             })
         end
+
+        if self.mountHighlightHandler then
+            self:mountHighlightHandler()
+        end
     end
-    
+
         logger.info("XRayPlugin: Initialized successfully")
     end)
     if not ok then
@@ -269,6 +284,10 @@ function XRayPlugin:destroy()
         self.active_mention_scan = nil
     end
 
+    if self.flushSeriesSync then
+        pcall(function() self:flushSeriesSync() end)
+    end
+
     if self.cache_manager then
         if self.cache_manager.flushAsyncSaves then
             self.cache_manager:flushAsyncSaves()
@@ -277,9 +296,14 @@ function XRayPlugin:destroy()
         end
     end
 
-    if self.active_unit_scan_dialog then
-        pcall(function() self.active_unit_scan_dialog:close() end)
-        self.active_unit_scan_dialog = nil
+    if self._cancelUnitScanChild then
+        pcall(function() self:_cancelUnitScanChild("plugin destroyed") end)
+    end
+    if self._cancelEntityScanChild then
+        pcall(function() self:_cancelEntityScanChild("plugin destroyed") end)
+    end
+    if self.clearEntityUnderlines then
+        pcall(function() self:clearEntityUnderlines() end)
     end
 
     self.bg_fetch_active = false
@@ -293,6 +317,10 @@ function XRayPlugin:destroy()
     end
     if self.clearUnitUnderlines then
         pcall(function() self:clearUnitUnderlines() end)
+    end
+    if self.ui and self.ui.view and self.ui.view.view_modules then
+        self.ui.view.view_modules["xray_unit_underlines"] = nil
+        self.ui.view.view_modules["xray_entity_underlines"] = nil
     end
     if self.clearTileCaches then
         pcall(function() self:clearTileCaches() end)
@@ -327,6 +355,12 @@ function XRayPlugin:onExit()
 end
 
 function XRayPlugin:onSuspend()
+    if self.flushSeriesSync then
+        pcall(function() self:flushSeriesSync() end)
+    end
+    if self.cancelBackgroundWork then
+        pcall(function() self:cancelBackgroundWork("Device suspended") end)
+    end
     if self.cancelActiveAIRequest then
         self:cancelActiveAIRequest("Fetch cancelled because the device suspended")
     elseif self.ai_helper then
@@ -396,6 +430,103 @@ function XRayPlugin:onDictButtonsReady(dict_popup, dict_buttons)
     end
 end
 
+function XRayPlugin:mountHighlightHandler()
+    local hl = self.ui and self.ui.highlight
+    if not hl or hl._xray_highlight_wrapped then return end
+    local plugin = self
+
+    local orig_show_menu = hl.onShowHighlightMenu
+    local orig_lookup_word = hl.lookupDictWord
+    hl._xray_orig_onShowHighlightMenu = orig_show_menu
+    hl._xray_orig_lookupDictWord = orig_lookup_word
+
+    hl.onShowHighlightMenu = function(hl_self, index)
+        if not index and not plugin._bypass_auto_popup and plugin:_tryAutoPopupHighlight(hl_self, "highlight_menu") then
+            return
+        end
+        if orig_show_menu then
+            return orig_show_menu(hl_self, index)
+        end
+    end
+
+    hl.lookupDictWord = function(hl_self, ...)
+        if not plugin._bypass_auto_popup and plugin:_tryAutoPopupHighlight(hl_self, "dict_word") then
+            return
+        end
+        if orig_lookup_word then
+            return orig_lookup_word(hl_self, ...)
+        end
+    end
+
+    hl._xray_highlight_wrapped = true
+end
+
+function XRayPlugin:_tryAutoPopupHighlight(hl_self, trigger_source)
+    if self.destroyed or not self.xray_mode_enabled or not self.xray_auto_popup or not self.lookup_manager then
+        return false
+    end
+
+    local sel = hl_self and hl_self.selected_text
+    if not sel or type(sel) ~= "table" then return false end
+    local text = sel.text
+    if type(text) ~= "string" or text == "" then return false end
+
+    local matches = self.lookup_manager:lookupAutoPopup(text)
+    if not matches or #matches == 0 then
+        return false
+    end
+
+    local function copyTable(t)
+        if type(t) ~= "table" then return t end
+        local res = {}
+        for k, v in pairs(t) do res[k] = v end
+        return res
+    end
+
+    local saved_state = {
+        selected_text = copyTable(hl_self.selected_text),
+        hold_pos = copyTable(hl_self.hold_pos),
+        selected_link = hl_self.selected_link,
+        selected_text_start_xpointer = hl_self.selected_text_start_xpointer,
+    }
+
+    local restore_menu_cb = function()
+        if self.destroyed or not self.ui or not self.ui.highlight then return end
+        local hl = self.ui.highlight
+        hl.selected_text = saved_state.selected_text
+        hl.hold_pos = saved_state.hold_pos
+        hl.selected_link = saved_state.selected_link
+        hl.selected_text_start_xpointer = saved_state.selected_text_start_xpointer
+        hl.is_word_selection = false
+        self._bypass_auto_popup = true
+        pcall(function()
+            if hl._xray_orig_onShowHighlightMenu then
+                hl._xray_orig_onShowHighlightMenu(hl)
+            elseif hl.onShowHighlightMenu then
+                hl:onShowHighlightMenu()
+            end
+        end)
+        self._bypass_auto_popup = false
+    end
+
+    if hl_self.clear then
+        pcall(function() hl_self:clear() end)
+    end
+    if self.ui and self.ui.handleEvent then
+        local ok_ev, Event = pcall(require, "ui/event")
+        if ok_ev and Event then
+            self.ui:handleEvent(Event:new("ClearSelection"))
+        end
+    end
+
+    self.lookup_manager:handleLookup(sel.text, sel.pos0, sel.pos1, {
+        from_auto_popup = true,
+        restore_menu_cb = restore_menu_cb,
+        candidates = matches,
+    })
+    return true
+end
+
 function XRayPlugin:log(msg)
     XRayLogger:log(msg)
 end
@@ -415,23 +546,85 @@ function XRayPlugin:_getFlatToc()
     return self._cached_toc
 end
 
-function XRayPlugin:onLowMemory()
-    self:log("XRayPlugin: onLowMemory received. Releasing caches.")
+function XRayPlugin:isXRayForegroundOpen()
+    return self._xray_foreground_busy == true
+        or self.xray_menu ~= nil
+        or self.char_menu ~= nil
+        or self.loc_menu ~= nil
+        or self.terms_menu ~= nil
+        or self.timeline_menu ~= nil
+        or self.hf_menu ~= nil
+        or self.mentions_menu ~= nil
+        or self.active_details_dialog ~= nil
+        or self.active_related_menu ~= nil
+        or self.active_entity_scan_dialog ~= nil
+        or self.active_unit_scan_dialog ~= nil
+end
+
+function XRayPlugin:cancelBackgroundWork(reason)
+    self:clearPendingBackgroundFetch()
+    if self.bg_fetch_active and self.cancelActiveAIRequest then
+        pcall(function() self:cancelActiveAIRequest(reason or "Background work cancelled") end)
+    end
+    if self.is_sequential_scan_active and not self.active_sequential_is_manual and self.cancelSequentialChapterScan then
+        pcall(function() self:cancelSequentialChapterScan() end)
+    end
+    if self._unit_scan_in_progress and not self._unit_scan_manual and self._cancelUnitScanChild then
+        pcall(function() self:_cancelUnitScanChild(reason or "background work cancelled") end)
+    end
+    if self._entity_scan_in_progress and not self._entity_scan_manual and self._cancelEntityScanChild then
+        pcall(function() self:_cancelEntityScanChild(reason or "background work cancelled") end)
+    end
+end
+
+function XRayPlugin:reclaimMemory(level)
+    if self.destroyed then return end
+    local is_fg = self:isXRayForegroundOpen()
+    if level ~= "critical" and is_fg then
+        return
+    end
     if self.clearTileCaches then
         pcall(function() self:clearTileCaches() end)
     end
-    if self.clearSpineCache then
-        pcall(function() self:clearSpineCache() end)
+    self._box_cache_sig = nil
+    self._entity_box_cache_sig = nil
+    if self.image_manager and self.image_manager.clearSpineCache then
+        pcall(function() self.image_manager:clearSpineCache() end)
     end
     self._cached_toc = nil
-    local ChapterAnalyzer = require(plugin_path .. "xray_chapteranalyzer")
-    if ChapterAnalyzer and ChapterAnalyzer.clearCache then
+    local ok_ca, ChapterAnalyzer = pcall(require, plugin_path .. "xray_chapteranalyzer")
+    if ok_ca and ChapterAnalyzer and ChapterAnalyzer.clearCache then
         pcall(function() ChapterAnalyzer:clearCache() end)
     end
-    if self.is_sequential_scan_active then
-        self:log("XRayPlugin: Halting background sequential prefetch due to low memory event.")
-        self.active_sequential_cancelled = true
+    if level == "critical" then
+        if self.clearEntityUnderlines then
+            pcall(function() self:clearEntityUnderlines() end)
+        end
+        if self.is_sequential_scan_active and not self.active_sequential_is_manual then
+            self:log("XRayPlugin: Halting background sequential prefetch due to critical memory reclaim.")
+            self.active_sequential_cancelled = true
+            if self.cancelSequentialChapterScan then
+                pcall(function() self:cancelSequentialChapterScan() end)
+            end
+        end
+        if self._unit_scan_in_progress and not self._unit_scan_manual and self._cancelUnitScanChild then
+            pcall(function() self:_cancelUnitScanChild("critical memory reclaim") end)
+        end
+        if self._entity_scan_in_progress and not self._entity_scan_manual and self._cancelEntityScanChild then
+            pcall(function() self:_cancelEntityScanChild("critical memory reclaim") end)
+        end
     end
+end
+
+function XRayPlugin:onMemoryReclaim(level)
+    self:log("XRayPlugin: onMemoryReclaim received (level=" .. tostring(level) .. ").")
+    self:reclaimMemory(level)
+    return false
+end
+
+function XRayPlugin:onLowMemory()
+    self:log("XRayPlugin: onLowMemory received. Releasing caches.")
+    self:reclaimMemory("critical")
     collectgarbage("collect")
 end
 
@@ -442,65 +635,95 @@ function XRayPlugin:onReaderReady()
     -- Reset per-session chapter fetch tracking
     self.last_auto_chapter = nil
     self.last_bg_fetch_page = nil
-    self.chapters_fetched = {}
+    self.chapters_fetched = self.chapters_fetched or {}
     self.bg_fetch_pending = false
     self:clearPendingBackgroundFetch()
     self._reader_ready = true
+    self.unit_xp_matches = nil
+    self.unit_matches_by_page = nil
+    self.unit_conversion_boxes = nil
+    self.last_settings_state = nil
+    self.last_pageno = self:getCurrentPage()
+
+    -- Mount overlays and tap handlers immediately
+    if self.mountUnderlineOverlay then pcall(function() self:mountUnderlineOverlay() end) end
+    if self.mountTapHandler then pcall(function() self:mountTapHandler() end) end
+    if self.mountHighlightHandler then pcall(function() self:mountHighlightHandler() end) end
+    if self.mountEntityUnderlineOverlay then pcall(function() self:mountEntityUnderlineOverlay() end) end
+    if self.mountEntityTapHandler then pcall(function() self:mountEntityTapHandler() end) end
+
+    -- Initialize language before auto-fetch so AI prompts use the resolved language
+    if self.applyLanguageLogic then
+        self:applyLanguageLogic()
+    end
 
     -- Re-evaluate current page now that cache is loaded
     if self.auto_fetch_enabled then
-        self:onPageUpdate(self:getCurrentPage())
+        self:onPageUpdate(self.last_pageno)
     end
 
     local settings = self.ai_helper and self.ai_helper.settings or {}
 
-    -- Initial unit scanner run
-    UIManager:scheduleIn(1.5, function()
-        if self.destroyed or not self.ui or not self.ui.document then return end
-        if self.mountUnderlineOverlay then self:mountUnderlineOverlay() end
-        if self.mountTapHandler then self:mountTapHandler() end
-        
-        -- Load cache immediately if available without doing a full scan
-        if self.loadUnitCache and settings.unit_converter_enabled ~= false then
-            pcall(function() self:loadUnitCache() end)
-        end
+    -- Load unit cache immediately if available without doing a full scan
+    if self.loadUnitCache and settings.unit_converter_enabled ~= false then
+        pcall(function() self:loadUnitCache() end)
+    end
+    -- Load entity cache immediately if available without doing a full scan
+    if self.loadEntityCache and settings.entity_footnotes_enabled == true then
+        pcall(function() self:loadEntityCache() end)
+    end
 
-        local has_key = self.ai_helper and type(self.ai_helper.hasApiKey) == "function" and self.ai_helper:hasApiKey()
-        if not has_key and settings.welcome_wizard_dont_ask ~= true then
-            self:showWelcomeCard()
-        elseif settings.unit_new_feature_prompt_seen ~= true then
-            self:showUnitConverterNewFeatureCard()
-        else
-            if self.scanBookForUnits and settings.unit_converter_enabled ~= false then
-                local is_auto = settings.unit_auto_scan_enabled ~= false
-                if is_auto then
-                    -- Defer whole-book unit scanning by 20s so it doesn't collide with KOReader startup
-                    UIManager:scheduleIn(20, function()
-                        if self.destroyed or not self.ui or not self.ui.document then return end
-                        local ok_dev, Device = pcall(require, "device")
-                        local is_k = ok_dev and Device and Device.isKindle and Device:isKindle()
-                        local mem_threshold = is_k and (65 * 1024) or (35 * 1024)
-                        if utils:isLowMemory(mem_threshold) then
-                            self:log(string.format("XRayPlugin: Memory low (<%dMB), skipping automatic unit book scan", math.floor(mem_threshold / 1024)))
-                            return
-                        end
-                        if self.triggerBookTypeDetection then
-                            self:triggerBookTypeDetection()
-                        else
-                            self:scanBookForUnits()
-                        end
-                    end)
+    -- Run offline scans independently of modal prompt cards
+    -- Defer entity scan briefly so ReaderUI startup settles first
+    if self.scanBookForEntities and settings.entity_footnotes_enabled == true then
+        UIManager:scheduleIn(3, function()
+            if self.destroyed or not self.ui or not self.ui.document then return end
+            self:scanBookForEntities()
+        end)
+    end
+    if self.scanBookForUnits and settings.unit_converter_enabled ~= false then
+        local is_auto = settings.unit_auto_scan_enabled ~= false
+        if is_auto then
+            -- Stagger whole-book unit scan after entity scan (20s on Kindle, 8s elsewhere)
+            local ok_dev, Device = pcall(require, "device")
+            local is_k = ok_dev and Device and Device.isKindle and Device:isKindle()
+            local unit_delay = is_k and 20 or 8
+            UIManager:scheduleIn(unit_delay, function()
+                if self.destroyed or not self.ui or not self.ui.document then return end
+                local mem_threshold = is_k and (65 * 1024) or (35 * 1024)
+                if utils:isLowMemory(mem_threshold) then
+                    self:log(string.format("XRayPlugin: Memory low (<%dMB), skipping automatic unit book scan", math.floor(mem_threshold / 1024)))
+                    return
+                end
+                if self.triggerBookTypeDetection then
+                    self:triggerBookTypeDetection()
                 else
-                    -- Auto-scan off: only restore underlines from an existing cache
                     self:scanBookForUnits()
                 end
+            end)
+        else
+            -- Auto-scan off: only restore underlines from an existing cache
+            self:scanBookForUnits()
+        end
+    end
+
+    -- Initial promo and welcome prompt checks
+    UIManager:scheduleIn(1.5, function()
+        if self.destroyed or not self.ui or not self.ui.document then return end
+        local has_key = self.ai_helper and type(self.ai_helper.hasApiKey) == "function" and self.ai_helper:hasApiKey()
+        if not has_key and settings.welcome_wizard_dont_ask ~= true then
+            if self.showWelcomeCard then self:showWelcomeCard() end
+        elseif settings.unit_converter_enabled ~= false and settings.unit_new_feature_prompt_seen ~= true then
+            if self.showUnitConverterNewFeatureCard then
+                self:showUnitConverterNewFeatureCard()
+            end
+        elseif settings.entity_footnotes_enabled ~= true and settings.entity_new_feature_prompt_seen ~= true then
+            if self.showEntityFootnotesNewFeatureCard then
+                self:showEntityFootnotesNewFeatureCard()
             end
         end
     end)
 
-    -- Initialize language based on logic (auto, book, or manual)
-    self:applyLanguageLogic()
-    
     -- Suggest switching to book language if appropriate (gated)
     local settings_lang = settings.language or "auto"
     if settings_lang ~= "book" then
@@ -616,11 +839,38 @@ function XRayPlugin:getCatchUpTargetLimit()
     end
 end
 
+-- Anthology mode functions extracted to xray_anthology.lua mixin
+
+function XRayPlugin:isCacheOverwriteProtected()
+    if type(self.book_data) ~= "table" then return false end
+    if self.cache_manager and self.cache_manager.isOverwriteProtected then
+        return self.cache_manager:isOverwriteProtected(self.book_data)
+    end
+    if self.book_data.read_only == true or self.book_data.prevent_overwrite == true then
+        return true
+    end
+    if type(self.book_data.external_source) == "table" then
+        return self.book_data.external_source.prevent_overwrite ~= false
+    end
+    return false
+end
+
 function XRayPlugin:isCatchUpNeeded()
     if not self.auto_fetch_enabled then return false end
+    if self:isCacheOverwriteProtected() then return false end
     if not self.ai_helper or not self.ai_helper:hasApiKey() then return false end
     local target_limit = self:getCatchUpTargetLimit()
     if target_limit <= 0 then return false end
+
+    if self:isAnthologyMode() then
+        local current_story = self:getCurrentStory()
+        if not current_story or not current_story.story_id then return false end
+        local story_fetch_state = self.book_data and self.book_data.story_fetch_state or {}
+        local st = story_fetch_state[current_story.story_id]
+        local last_p = st and st.last_fetch_page or (current_story.start_page and (current_story.start_page - 1)) or 0
+        local story_target = math.min(target_limit, current_story.end_page or target_limit)
+        return last_p < story_target
+    end
 
     local last_fetch_page = self.book_data and self.book_data.last_fetch_page or 0
     return last_fetch_page < target_limit
@@ -699,15 +949,23 @@ function XRayPlugin:scheduleBackgroundCatchUp(delay)
 
         local target_limit, is_full_book = self:getCatchUpTargetLimit()
         local last_fetch_page = self.book_data and self.book_data.last_fetch_page
+        if self:isAnthologyMode() then
+            local curr_page = self.ui:getCurrentPage()
+            local curr_story = self:getCurrentStory(curr_page)
+            if curr_story then
+                local st_state = self.book_data and self.book_data.story_fetch_state and self.book_data.story_fetch_state[curr_story.story_id]
+                last_fetch_page = st_state and st_state.last_fetch_page or (curr_story.start_page and curr_story.start_page > 1 and (curr_story.start_page - 1) or 0)
+                target_limit = math.min(target_limit, curr_story.end_page or target_limit)
+            end
+        end
         if last_fetch_page and last_fetch_page >= target_limit then
             self:clearPendingBackgroundFetch()
             return
         end
         if not self.ai_helper or not self.ai_helper:hasApiKey() then return end
 
-        -- SILENT NETWORK CHECK: strictly passive check, NEVER show white-box popups or dialogs
-        local NetworkMgr = require("ui/network/manager")
-        if not NetworkMgr:isConnected() or not NetworkMgr:isOnline() then
+        -- SILENT NETWORK CHECK: strictly passive route check, NEVER block on DNS or show Wi-Fi dialogs
+        if not utils:isSilentNetworkAvailable() then
             -- Still offline: keep pending_background_fetch = true, do NOT poll
             return
         end
@@ -754,28 +1012,59 @@ function XRayPlugin:scheduleBackgroundCatchUp(delay)
 
         self:log("XRayPlugin: Catch-up batch started for target page: " .. tostring(target_page) .. " (chapter: " .. tostring(chapter_title) .. ", final=" .. tostring(is_final) .. ")")
 
-        self:continueWithFetch(reading_percent, is_update, last_fetch_page, true, target_page, function(success)
-            if self.destroyed or not self.ui or self.ui.document ~= document then return end
-            if success then
-                self.last_bg_fetch_time = os.time()
-                local curr_limit = self:getCatchUpTargetLimit()
-                local lfp = self.book_data and self.book_data.last_fetch_page or target_page
-                if lfp < curr_limit then
-                    self:log("XRayPlugin: Batch completed up to page " .. tostring(lfp) .. ". Next batch queued for target page " .. tostring(curr_limit))
-                    self.pending_background_fetch = true
-                    self:scheduleBackgroundCatchUp(catchup_cd)
-                else
-                    self:log("XRayPlugin: Catch-up fully completed up to page " .. tostring(lfp))
-                    self:clearPendingBackgroundFetch()
+        conductor.runSlot(self, {
+            task = "bg_catchup_fetch",
+            priority = "idle_bg",
+            min_free_kb = 30 * 1024,
+            dedupe_key = "xray:bg_catchup_fetch",
+            subprocess = true,
+            document = document,
+            run = function(done)
+                self:continueWithFetch(reading_percent, is_update, last_fetch_page, true, target_page, function(success, err_code)
+                    done()
+                    if self.destroyed or not self.ui or self.ui.document ~= document then return end
+                    if success then
+                        self.last_bg_fetch_time = os.time()
+                        local curr_limit = self:getCatchUpTargetLimit()
+                        local lfp = self.book_data and self.book_data.last_fetch_page or target_page
+                        if self:isAnthologyMode() then
+                            local curr_page = self.ui:getCurrentPage()
+                            local curr_story = self:getCurrentStory(curr_page)
+                            if curr_story then
+                                local st_state = self.book_data and self.book_data.story_fetch_state and self.book_data.story_fetch_state[curr_story.story_id]
+                                lfp = st_state and st_state.last_fetch_page or lfp
+                                curr_limit = math.min(curr_limit, curr_story.end_page or curr_limit)
+                            end
+                        end
+                        if lfp < curr_limit then
+                            self:log("XRayPlugin: Batch completed up to page " .. tostring(lfp) .. ". Next batch queued for target page " .. tostring(curr_limit))
+                            self.pending_background_fetch = true
+                            self:scheduleBackgroundCatchUp(catchup_cd)
+                        else
+                            self:log("XRayPlugin: Catch-up fully completed up to page " .. tostring(lfp))
+                            self:clearPendingBackgroundFetch()
+                        end
+                    elseif err_code == "ALREADY_COVERED" then
+                        self:log("XRayPlugin: Catch-up batch already covered at page " .. tostring(target_page) .. ". Clearing pending catch-up.")
+                        self:clearPendingBackgroundFetch()
+                    else
+                        -- If failed, wait for next network event or reschedule if still online
+                        if utils:isSilentNetworkAvailable() then
+                            self:scheduleBackgroundCatchUp(catchup_cd)
+                        end
+                    end
+                end)
+            end,
+            cancel = function()
+                if self.bg_fetch_active and self.cancelActiveAIRequest then
+                    self:cancelActiveAIRequest("Conductor cancelled background catch-up")
                 end
-            else
-                -- If failed, wait for next network event or reschedule if still online
-                local net = require("ui/network/manager")
-                if net:isConnected() and net:isOnline() then
-                    self:scheduleBackgroundCatchUp(catchup_cd)
-                end
-            end
-        end)
+            end,
+            on_rejected = function(reason)
+                self:log("XRayPlugin: Catch-up batch deferred by Conductor (" .. tostring(reason) .. ")")
+                self.pending_background_fetch = true
+            end,
+        })
     end
     self._background_catch_up_callback = callback
     UIManager:scheduleIn(delay or 3, callback)
@@ -784,9 +1073,11 @@ end
 function XRayPlugin:checkPrefetchHorizon()
     if self.destroyed or not self.ui or not self.ui.document then return end
     if self.is_sequential_scan_active then return end
+    if self.isCacheOverwriteProtected and self:isCacheOverwriteProtected() then return end
     local horizon = self.ai_helper and self.ai_helper.settings and self.ai_helper.settings.prefetch_horizon_chapters or 0
     if horizon <= 0 then return end
     if not self.ai_helper or not self.ai_helper.hasApiKey or not self.ai_helper:hasApiKey() then return end
+    if not utils:isSilentNetworkAvailable() then return end
 
     local cur_page = self.getCurrentDocPage and self:getCurrentDocPage() or (self.ui.getCurrentPage and self.ui:getCurrentPage()) or 1
 
@@ -795,7 +1086,7 @@ function XRayPlugin:checkPrefetchHorizon()
 
     local ChapterAnalyzer = require(plugin_path .. "xray_chapteranalyzer")
     local total_pages = self.ui and self.ui.document and self.ui.document.getPageCount and self.ui.document:getPageCount() or 0
-    local expanded_toc = (ChapterAnalyzer and ChapterAnalyzer.expandOversizedTocChapters) and ChapterAnalyzer:expandOversizedTocChapters(toc, total_pages, 25) or toc
+    local expanded_toc = (ChapterAnalyzer and ChapterAnalyzer.expandOversizedTocChapters) and ChapterAnalyzer:expandOversizedTocChapters(toc, total_pages, 60) or toc
 
     local cur_chap_idx = 1
     for i, ch in ipairs(expanded_toc) do
@@ -806,12 +1097,23 @@ function XRayPlugin:checkPrefetchHorizon()
         end
     end
 
+    local is_anthology = self.isAnthologyMode and self:isAnthologyMode()
+    local cur_story = is_anthology and self.getCurrentStory and self:getCurrentStory(cur_page)
+
     local target_chapters = {}
     local end_idx = math.min(#expanded_toc, cur_chap_idx + horizon)
     for i = cur_chap_idx + 1, end_idx do
         local ch = expanded_toc[i]
         if ch and not (self.isNonNarrativeChapter and self:isNonNarrativeChapter(ch.title or ch.parent_title or "")) then
-            ch.toc_index = i
+            -- In anthology mode, do not prefetch across stories into unrelated narratives
+            if is_anthology and cur_story then
+                if ch.page and cur_story.end_page and ch.page > cur_story.end_page then
+                    break
+                end
+                ch.story_id = ch.story_id or cur_story.story_id
+                ch.story_title = ch.story_title or cur_story.story_title
+            end
+            ch.toc_index = ch.toc_index or i
             local unique_id = (ch.title or ("Chapter " .. tostring(i))) .. "_" .. tostring(ch.page)
             self.chapters_fetched = self.chapters_fetched or {}
             if not self.chapters_fetched[unique_id] then
@@ -820,8 +1122,11 @@ function XRayPlugin:checkPrefetchHorizon()
         end
     end
 
+    local cur_chap_name = expanded_toc[cur_chap_idx] and (expanded_toc[cur_chap_idx].parent_title or expanded_toc[cur_chap_idx].title) or "Unknown"
+    self:log(string.format("XRayPlugin: Horizon check - Current page: %d (Chap %d: '%s'), Horizon: +%d chapters, Queued: %d upcoming chapters.",
+        cur_page, cur_chap_idx, tostring(cur_chap_name), horizon, #target_chapters))
+
     if #target_chapters > 0 then
-        self:log("XRayPlugin: Horizon prefetch detected " .. tostring(#target_chapters) .. " upcoming chapters to prefetch.")
         self:queueSequentialChapterScan(target_chapters, false)
     end
 end
@@ -852,6 +1157,42 @@ function XRayPlugin:onResume()
         self.pending_background_fetch = true
         self:scheduleBackgroundCatchUp(3)
     end
+end
+
+function XRayPlugin:onPosUpdate(pos, pageno)
+    if self.destroyed then return end
+    local pg = pageno or (self.getCurrentPage and self:getCurrentPage())
+    if pg and pg ~= self.last_pageno then
+        self.last_pageno = pg
+        self._box_cache_sig = nil
+        self._entity_box_cache_sig = nil
+        if self.onPageUpdate then
+            self:onPageUpdate(pg)
+        end
+    end
+end
+
+function XRayPlugin:onDocumentRerendered()
+    if self.destroyed then return end
+    self._box_cache_sig = nil
+    self._entity_box_cache_sig = nil
+    self.last_pageno = self.getCurrentPage and self:getCurrentPage() or self.last_pageno
+    if self._rebuildEntityPageBuckets then
+        self:_rebuildEntityPageBuckets()
+    end
+    if self.unit_xp_matches and self._rebuildUnitPageBuckets then
+        self:_rebuildUnitPageBuckets()
+    end
+    if self.ui and self.ui.view then
+        if self.ui.view.dialog then
+            UIManager:setDirty(self.ui.view.dialog, "ui")
+        end
+        UIManager:setDirty(nil, "ui")
+    end
+end
+
+function XRayPlugin:onDocumentPartiallyRerendered()
+    self:onDocumentRerendered()
 end
 
 function XRayPlugin:onPageUpdate(pageno)
@@ -933,6 +1274,12 @@ function XRayPlugin:onPageUpdate(pageno)
         end
         self:log("XRayPlugin: Ultra mode page interval crossed. Page: " .. tostring(pageno) .. ", Last: " .. tostring(last) .. ", Diff: " .. tostring(diff) .. ", Interval: " .. tostring(page_interval))
         self.last_bg_fetch_page = pageno
+
+        -- Check if catch-up is actually needed before scheduling an Ultra mode fetch
+        if not self:isCatchUpNeeded() then
+            self:log("XRayPlugin: Ultra mode page interval crossed, but catch-up is not needed.")
+            return
+        end
 
         -- Debounce: ignore if a fetch is already scheduled or active
         if self.bg_fetch_pending or self.bg_fetch_active or self.is_sequential_scan_active then 
@@ -1094,9 +1441,8 @@ function XRayPlugin:triggerBackgroundMergeFetch(chapter_title)
     if not self.ui or not self.ui.document then return end
 
 
-    -- SILENT NETWORK CHECK: use isOnline() instead of runWhenOnline to avoid "white box" connecting dialogs
-    local NetworkMgr = require("ui/network/manager")
-    if NetworkMgr:isConnected() and NetworkMgr:isOnline() then
+    -- SILENT NETWORK CHECK: use hasDefaultRoute() via helper to avoid DNS freezes and Wi-Fi dialogs
+    if utils:isSilentNetworkAvailable() then
         -- Safety Check: Ensure API keys are configured before background activity
         if not self.ai_helper:hasApiKey() then
             return
@@ -1120,6 +1466,15 @@ function XRayPlugin:triggerBackgroundMergeFetch(chapter_title)
         end
 
         local last_fetch_page = self.book_data and self.book_data.last_fetch_page
+        if self:isAnthologyMode() then
+            local curr_page = self.ui:getCurrentPage()
+            local curr_story = self:getCurrentStory(curr_page)
+            if curr_story then
+                local st_state = self.book_data and self.book_data.story_fetch_state and self.book_data.story_fetch_state[curr_story.story_id]
+                last_fetch_page = st_state and st_state.last_fetch_page or (curr_story.start_page and curr_story.start_page > 1 and (curr_story.start_page - 1) or 0)
+                target_limit = math.min(target_limit, curr_story.end_page or target_limit)
+            end
+        end
         if last_fetch_page and last_fetch_page >= target_limit then
             self:clearPendingBackgroundFetch()
             return
@@ -1159,24 +1514,56 @@ function XRayPlugin:triggerBackgroundMergeFetch(chapter_title)
         self.fetch_attempts[attempt_key] = (self.fetch_attempts[attempt_key] or 0) + 1
         self:clearPendingBackgroundFetch()
 
-        local on_complete_cb = function(success, err_code, err_msg)
-            if self.destroyed or not self.ui or self.ui.document ~= document then return end
-            if success then
-                self.last_bg_fetch_time = os.time()
-                local curr_limit = self:getCatchUpTargetLimit()
-                local lfp = self.book_data and self.book_data.last_fetch_page or target_page
-                if lfp < curr_limit then
-                    self:log("XRayPlugin: Batch completed up to page " .. tostring(lfp) .. ". Next batch queued for target page " .. tostring(curr_limit))
-                    self.pending_background_fetch = true
-                    self:scheduleBackgroundCatchUp(self.CATCHUP_COOLDOWN or CATCHUP_COOLDOWN)
-                else
-                    self:log("XRayPlugin: Catch-up fully completed up to page " .. tostring(lfp))
-                    self:clearPendingBackgroundFetch()
+        conductor.runSlot(self, {
+            task = "bg_merge_fetch",
+            priority = "idle_bg",
+            min_free_kb = 30 * 1024,
+            dedupe_key = "xray:bg_merge_fetch",
+            subprocess = true,
+            document = document,
+            run = function(done)
+                local on_complete_cb = function(success, err_code, err_msg)
+                    done()
+                    if self.destroyed or not self.ui or self.ui.document ~= document then return end
+                    if success then
+                        self.last_bg_fetch_time = os.time()
+                        local curr_limit = self:getCatchUpTargetLimit()
+                        local lfp = self.book_data and self.book_data.last_fetch_page or target_page
+                        if self:isAnthologyMode() then
+                            local curr_page = self.ui:getCurrentPage()
+                            local curr_story = self:getCurrentStory(curr_page)
+                            if curr_story then
+                                local st_state = self.book_data and self.book_data.story_fetch_state and self.book_data.story_fetch_state[curr_story.story_id]
+                                lfp = st_state and st_state.last_fetch_page or lfp
+                                curr_limit = math.min(curr_limit, curr_story.end_page or curr_limit)
+                            end
+                        end
+                        if lfp < curr_limit then
+                            self:log("XRayPlugin: Batch completed up to page " .. tostring(lfp) .. ". Next batch queued for target page " .. tostring(curr_limit))
+                            self.pending_background_fetch = true
+                            self:scheduleBackgroundCatchUp(self.CATCHUP_COOLDOWN or CATCHUP_COOLDOWN)
+                        else
+                            self:log("XRayPlugin: Catch-up fully completed up to page " .. tostring(lfp))
+                            self:clearPendingBackgroundFetch()
+                        end
+                    elseif err_code == "ALREADY_COVERED" then
+                        self:log("XRayPlugin: Auto-merge batch already covered at page " .. tostring(target_page) .. ". Clearing pending catch-up.")
+                        self:clearPendingBackgroundFetch()
+                    end
                 end
-            end
-        end
 
-        self:continueWithFetch(reading_percent, is_update, last_fetch_page, true, target_page, on_complete_cb) -- is_silent=true
+                self:continueWithFetch(reading_percent, is_update, last_fetch_page, true, target_page, on_complete_cb) -- is_silent=true
+            end,
+            cancel = function()
+                if self.bg_fetch_active and self.cancelActiveAIRequest then
+                    self:cancelActiveAIRequest("Conductor cancelled background merge fetch")
+                end
+            end,
+            on_rejected = function(reason)
+                self:log("XRayPlugin: Auto-merge fetch deferred by Conductor (" .. tostring(reason) .. ")")
+                self.pending_background_fetch = true
+            end,
+        })
     else
         -- Silently skip if offline
         self.pending_background_fetch = true
@@ -1322,6 +1709,15 @@ function XRayPlugin:autoLoadCache()
         self.historical_figures = cached_data.historical_figures or {}
         self.terms = cached_data.terms or {}
         self.images = cached_data.images or {}
+        self.chapters_fetched = cached_data.chapters_fetched or {}
+        if cached_data.timeline then
+            for _, ev in ipairs(cached_data.timeline) do
+                if ev.chapter and ev.page then
+                    local uid = ev.chapter .. "_" .. tostring(ev.page)
+                    self.chapters_fetched[uid] = true
+                end
+            end
+        end
         
         -- Explicitly mark terms as fetched if they exist in cache
         if #self.terms > 0 then
@@ -1345,12 +1741,20 @@ function XRayPlugin:autoLoadCache()
                 deathDate = cached_data.author_death
             }
         end
-        if #self.characters > 0 then self.xray_mode_enabled = true end
+        if #self.characters > 0 and (not self.ai_helper or not self.ai_helper.settings or self.ai_helper.settings.xray_mode_enabled ~= false) then
+            self.xray_mode_enabled = true
+        end
+        self.series_context_loaded = (cached_data.series_context_loaded == true)
 
-        -- Synchronize loaded book data to SeriesCache if part of a series
-        if self.series_manager and (cached_data.series_slug or cached_data.series or cached_data.series_name or (self.ui and self.ui.document)) then
+        -- Synchronize loaded book data to SeriesCache if part of a series and series file is missing/older
+        local props = self.ui and self.ui.document and self.ui.document.getProps and self.ui.document:getProps() or {}
+        local has_series_hint = (cached_data.series_slug and cached_data.series_slug ~= "")
+            or (cached_data.series and cached_data.series ~= "")
+            or (cached_data.series_name and cached_data.series_name ~= "")
+            or (props.series and props.series ~= "")
+            or (props.Series and props.Series ~= "")
+        if self.series_manager and has_series_hint then
             pcall(function()
-                local props = self.ui and self.ui.document and self.ui.document.getProps and self.ui.document:getProps() or {}
                 local function sanitizeMetadata(val)
                     if type(val) == "string" then return val
                     elseif type(val) == "table" then return table.concat(val, ", ")
@@ -1360,7 +1764,36 @@ function XRayPlugin:autoLoadCache()
                 local author = sanitizeMetadata(props.authors or cached_data.author or cached_data.book_author)
                 local series_info = self.series_manager:getSeriesInfo(cached_data, props, title, author)
                 if series_info and series_info.slug and series_info.index and series_info.has_explicit_index ~= false then
-                    self.series_manager:syncBookToSeriesCache(series_info.slug, series_info.index, cached_data, book_path, true)
+                    local s_path = self.series_manager:getSeriesCachePath(series_info.slug)
+                    local needs_sync = false
+                    if s_path then
+                        local lfs = require("libs/libkoreader-lfs")
+                        local s_attr = lfs and lfs.attributes(s_path)
+                        if not s_attr then
+                            needs_sync = true
+                        else
+                            local book_cached_at = tonumber(cached_data.cached_at) or 0
+                            if s_attr.modification < book_cached_at then
+                                needs_sync = true
+                            end
+                        end
+                    end
+                    if not needs_sync and s_path then
+                        local s_cache = self.series_manager:loadSeriesCache(series_info.slug)
+                        if s_cache then
+                            local entry = s_cache.books and s_cache.books[series_info.index]
+                            local tracked_path = s_cache.book_paths and s_cache.book_paths[series_info.index]
+                            local has_entities_fn = self.series_manager.hasBookEntities
+                            local book_has_ent = has_entities_fn and has_entities_fn(cached_data)
+                            local entry_has_ent = entry and has_entities_fn and has_entities_fn(entry)
+                            if not entry or not entry.title or tracked_path ~= book_path or (book_has_ent and not entry_has_ent) then
+                                needs_sync = true
+                            end
+                        end
+                    end
+                    if needs_sync and self.markSeriesSyncDirty then
+                        self:markSeriesSyncDirty(series_info.slug, series_info.index, title, author, book_path, true)
+                    end
                 end
             end)
         end
@@ -1404,6 +1837,10 @@ function XRayPlugin:autoLoadCache()
                 self.locations = self:deduplicateByName(self.locations, "name")
                 self.terms = self:deduplicateByName(self.terms, "name")
 
+                if self:isAnthologyMode() and self.retagEntitiesByStory then
+                    self:retagEntitiesByStory()
+                end
+
                 self:log("XRayPlugin: Chunked post-load complete")
             end)
             UIManager:scheduleIn(0.2, function()
@@ -1425,2331 +1862,6 @@ function XRayPlugin:autoLoadCache()
     end
 end
 
-function XRayPlugin:getMenuCounts()
-    return {
-        characters = self.characters and #self.characters or 0,
-        locations = self.locations and #self.locations or 0,
-        timeline = self.timeline and #self.timeline or 0,
-        historical_figures = self.historical_figures and #self.historical_figures or 0,
-        terms = self.terms and #self.terms or 0,
-        images = self.images and #self.images or 0,
-    }
-end
-
-
-function XRayPlugin:getSubMenuItems()
-    local items = {
-        {
-            text = self.loc:t("menu_characters") or "Characters",
-            keep_menu_open = true,
-            callback = function() self:showCharacters() end,
-        },
-        {
-            text = self.loc:t("menu_timeline") or "Timeline",
-            keep_menu_open = true,
-            callback = function() self:showTimeline() end,
-        },
-        {
-            text = self.loc:t("menu_historical_figures") or "Historical Figures",
-            keep_menu_open = true,
-            callback = function() self:showHistoricalFigures() end,
-        },
-        {
-            text = self.loc:t("menu_locations") or "Locations",
-            keep_menu_open = true,
-            callback = function() self:showLocations() end,
-        },
-    }
-
-    table.insert(items, {
-        text = self.loc:t("menu_terms") or "Glossary",
-        keep_menu_open = true,
-        callback = function() self:showTerms() end,
-    })
-
-    table.insert(items, {
-        text = self.loc:t("menu_images") or "Images & Maps",
-        keep_menu_open = true,
-        callback = function() self:showImages() end,
-    })
-
-    table.insert(items, {
-        text = self.loc:t("menu_author_info"),
-        keep_menu_open = true,
-        callback = function() self:showAuthorInfo() end,
-        separator = true,
-    })
-
-    local has_xray_data = self:hasXRayData()
-    table.insert(items, {
-        text = has_xray_data and (self.loc:t("menu_update_xray") or "Update X-Ray Data (Merge)")
-            or (self.loc:t("menu_fetch_xray") or "Fetch X-Ray Data"),
-        text_func = function()
-            if self:hasXRayData() then
-                return self.loc:t("menu_update_xray") or "Update X-Ray Data (Merge)"
-            else
-                return self.loc:t("menu_fetch_xray") or "Fetch X-Ray Data"
-            end
-        end,
-        keep_menu_open = true,
-        callback = function()
-            if self:hasXRayData() then
-                self:updateFromAI()
-            else
-                self:fetchFromAI()
-            end
-        end,
-        separator = true,
-    })
-
-    table.insert(items, {
-        text = self.loc:t("menu_pregenerate_book") or "Pre-generate Entire Book…",
-        keep_menu_open = true,
-        callback = function()
-            self:startFullBookPreGeneration()
-        end,
-        separator = true,
-    })
-
-    self.current_xray_menu_table = items
-    table.insert(items, {
-        text = self.loc:t("menu_settings") or "Settings",
-        keep_menu_open = true,
-        sub_item_table = {
-            {
-                text = self.loc:t("menu_display_ui_settings") or "Display & UI Settings",
-                keep_menu_open = true,
-                sub_item_table = {
-                    {
-                        text = self.loc:t("menu_ui_popup_intext") or "Use Footnote Style for In-text Lookups",
-                        checked_func = function()
-                            local val = self.ai_helper and self.ai_helper.settings and self.ai_helper.settings.ui_popup_intext
-                            if val == nil then return true end
-                            return val
-                        end,
-                        callback = function()
-                            if self.ai_helper and self.ai_helper.settings then
-                                local current = self.ai_helper.settings.ui_popup_intext
-                                if current == nil then current = true end
-                                self.ai_helper:saveSettings({ ui_popup_intext = not current })
-                            end
-                        end,
-                    },
-                    {
-                        text = self.loc:t("menu_ui_popup_menu") or "Use Footnote Style for Menu Lookups",
-                        checked_func = function()
-                            local val = self.ai_helper and self.ai_helper.settings and self.ai_helper.settings.ui_popup_menu
-                            if val == nil then return false end
-                            return val
-                        end,
-                        callback = function()
-                            if self.ai_helper and self.ai_helper.settings then
-                                local current = self.ai_helper.settings.ui_popup_menu
-                                if current == nil then current = false end
-                                self.ai_helper:saveSettings({ ui_popup_menu = not current })
-                            end
-                        end,
-                    },
-                    {
-                        text = self.loc:t("menu_popup_font_size") or "Popup & Footnote Font Size",
-                        keep_menu_open = true,
-                        callback = function() self:showPopupFontSizeCard() end,
-                    },
-                    {
-                        text = self.loc:t("menu_linked_entries_settings") or "Linked Entries Settings",
-                        keep_menu_open = true,
-                        callback = function() self:showLinkedEntriesSettings() end,
-                    },
-                    {
-                        text = self.loc:t("mentions_setting_title") or "Mentions Settings",
-                        keep_menu_open = true,
-                        callback = function() self:showMentionsSettings() end,
-                    },
-                    {
-                        text = self.loc:t("menu_evolution_settings") or "Story Arc Settings",
-                        keep_menu_open = true,
-                        callback = function() self:showEvolutionSettings() end,
-                    },
-                }
-            },
-            {
-                text = self.loc:t("menu_content_fetch_settings") or "Content & Fetch Settings",
-                keep_menu_open = true,
-                sub_item_table = {
-                    {
-                        text = self.loc:t("menu_auto_update_frequency") or "Auto X-Ray Settings",
-                        keep_menu_open = true,
-                        sub_item_table = {
-                            {
-                                text = self.loc:t("menu_frequency") or "Frequency",
-                                keep_menu_open = true,
-                                callback = function() self:showAutoUpdateSettings() end,
-                            },
-                            {
-                                text = self.loc:t("auto_dupe_check_setting_title") or "Duplicate Check",
-                                keep_menu_open = true,
-                                callback = function() self:showAutoDupeCheckSettings() end,
-                            },
-                        }
-                    },
-                    {
-                        text = self.loc:t("menu_book_mode") or "Book Type",
-                        keep_menu_open = true,
-                        callback = function() self:showBookTypeSettings() end,
-                    },
-                    {
-                        text = self.loc:t("menu_desc_length_settings") or "Description Length Settings",
-                        keep_menu_open = true,
-                        sub_item_table = {
-                            {
-                                text = self.loc:t("menu_characters") or "Characters",
-                                keep_menu_open = true,
-                                callback = function() self:showEntityLengthPresets("char_desc_len", self.loc:t("menu_characters")) end,
-                            },
-                            {
-                                text = self.loc:t("menu_locations") or "Locations",
-                                keep_menu_open = true,
-                                callback = function() self:showEntityLengthPresets("loc_desc_len", self.loc:t("menu_locations")) end,
-                            },
-                            {
-                                text = self.loc:t("menu_timeline") or "Timeline",
-                                keep_menu_open = true,
-                                callback = function() self:showEntityLengthPresets("timeline_event_len", self.loc:t("menu_timeline"), true) end,
-                            },
-                            {
-                                text = self.loc:t("menu_historical_figures") or "Historical Figures",
-                                keep_menu_open = true,
-                                callback = function() self:showEntityLengthPresets("hist_fig_bio_len", self.loc:t("menu_historical_figures")) end,
-                            },
-                            {
-                                text = self.loc:t("menu_terms") or "Glossary",
-                                keep_menu_open = true,
-                                callback = function() self:showEntityLengthPresets("term_def_len", self.loc:t("menu_terms") or "Glossary") end,
-                            },
-                        }
-                    },
-                    {
-                        text = self.loc:t("menu_series_context") or "Series Context",
-                        keep_menu_open = true,
-                        sub_item_table = {
-                            {
-                                text = self.loc:t("series_context_enabled_toggle") or "Enable Series Context",
-                                checked_func = function() return self.ai_helper.settings.series_context_enabled end,
-                                callback = function() self:toggleSeriesContextEnabled() end,
-                            },
-                            {
-                                text = self.loc:t("menu_fetch_series_context") or "Fetch / Refresh Series Context",
-                                keep_menu_open = true,
-                                callback = function() self:manualFetchSeriesContext() end,
-                            },
-                            {
-                                text = self.loc:t("menu_manage_series") or "Manage Series…",
-                                keep_menu_open = true,
-                                callback = function() self:showManageSeriesDialog() end,
-                            },
-                            {
-                                text = self.loc:t("menu_clear_series_cache") or "Clear Series Cache",
-                                keep_menu_open = true,
-                                callback = function() self:clearSeriesCache() end,
-                            }
-                        }
-                    },
-                    {
-                        text = self.loc:t("spoiler_preference_title") or "Spoiler Settings",
-                        keep_menu_open = true,
-                        callback = function() self:showSpoilerSettings() end,
-                    },
-                    {
-                        text = self.loc:t("menu_prefetch_horizon") or "Prefetch Horizon (Offline Readers)",
-                        keep_menu_open = true,
-                        callback = function() self:showPrefetchHorizonSettings() end,
-                    },
-                }
-            },
-            {
-                text = self.loc:t("menu_xray_mode"),
-                keep_menu_open = true,
-                callback = function() self:toggleXRayMode() end,
-            },
-            {
-                is_unit_converter = true,
-                text = self.loc:t("menu_unit_converter") or "Unit Converter",
-                keep_menu_open = true,
-                sub_item_table = {
-                    {
-                        text = self.loc:t("unit_conv_enabled") or "Enable Unit Converter",
-                        checked_func = function()
-                            return self.ai_helper.settings.unit_converter_enabled ~= false
-                        end,
-                        callback = function()
-                            local current = self.ai_helper.settings.unit_converter_enabled ~= false
-                            self.ai_helper:saveSettings({ unit_converter_enabled = not current })
-                            if self.scanBookForUnits then self:scanBookForUnits() end
-                        end
-                    },
-                    {
-                        text = self.loc:t("unit_scan_written_numbers") or "Scan Written Numbers (e.g. 'five miles')",
-                        keep_menu_open = true,
-                        callback = function()
-                            self:showUnitScanWrittenNumbersCard()
-                        end
-                    },
-                    {
-                        text = self.loc:t("unit_auto_scan_settings") or "Auto-Scan Settings",
-                        keep_menu_open = true,
-                        callback = function()
-                            self:showUnitAutoScanCard()
-                        end
-                    },
-                    {
-                        text = self.loc:t("unit_manual_scan_button") or "Scan/Rescan",
-                        keep_menu_open = true,
-                        callback = function()
-                            if self.scanBookForUnits then self:scanBookForUnits(true) end
-                        end,
-                        separator = true,
-                    },
-                    {
-                        text = self.loc:t("unit_book_type_filter") or "Book Type Filter",
-                        keep_menu_open = true,
-                        sub_item_table_func = function()
-                            return self:getBookTypeFilterMenu()
-                        end
-                    },
-                    {
-                        text = self.loc:t("unit_conv_direction") or "Conversion Direction",
-                        keep_menu_open = true,
-                        callback = function()
-                            self:showUnitConversionDirectionSettings()
-                        end
-                    },
-                    {
-                        text = self.loc:t("unit_conv_style_settings") or "Style & Underline Settings",
-                        keep_menu_open = true,
-                        callback = function()
-                            self:showUnitStyleCard()
-                        end
-                    },
-                    {
-                        text = self.loc:t("menu_unit_categories") or "Unit Categories",
-                        keep_menu_open = true,
-                        sub_item_table = {
-                            {
-                                text = "Length (mile, feet, inch, m, km...)",
-                                checked_func = function()
-                                    return self.ai_helper.settings.unit_cat_length ~= false
-                                end,
-                                callback = function()
-                                    local curr = self.ai_helper.settings.unit_cat_length ~= false
-                                    self.ai_helper:saveSettings({ unit_cat_length = not curr })
-                                    if self.scanBookForUnits then self:scanBookForUnits() end
-                                end
-                            },
-                            {
-                                text = "Weight / Mass (pound, ounce, kg, g...)",
-                                checked_func = function()
-                                    return self.ai_helper.settings.unit_cat_weight ~= false
-                                end,
-                                callback = function()
-                                    local curr = self.ai_helper.settings.unit_cat_weight ~= false
-                                    self.ai_helper:saveSettings({ unit_cat_weight = not curr })
-                                    if self.scanBookForUnits then self:scanBookForUnits() end
-                                end
-                            },
-                            {
-                                text = "Temperature (fahrenheit, celsius)",
-                                checked_func = function()
-                                    return self.ai_helper.settings.unit_cat_temp ~= false
-                                end,
-                                callback = function()
-                                    local curr = self.ai_helper.settings.unit_cat_temp ~= false
-                                    self.ai_helper:saveSettings({ unit_cat_temp = not curr })
-                                    if self.scanBookForUnits then self:scanBookForUnits() end
-                                end
-                            },
-                            {
-                                text = "Volume (gallon, cup, liter, ml...)",
-                                checked_func = function()
-                                    return self.ai_helper.settings.unit_cat_volume ~= false
-                                end,
-                                callback = function()
-                                    local curr = self.ai_helper.settings.unit_cat_volume ~= false
-                                    self.ai_helper:saveSettings({ unit_cat_volume = not curr })
-                                    if self.scanBookForUnits then self:scanBookForUnits() end
-                                end
-                            },
-                            {
-                                text = "Speed (mph, km/h)",
-                                checked_func = function()
-                                    return self.ai_helper.settings.unit_cat_speed ~= false
-                                end,
-                                callback = function()
-                                    local curr = self.ai_helper.settings.unit_cat_speed ~= false
-                                    self.ai_helper:saveSettings({ unit_cat_speed = not curr })
-                                    if self.scanBookForUnits then self:scanBookForUnits() end
-                                end
-                            },
-                            {
-                                text = "Area (acre, hectare, m², sq ft...)",
-                                checked_func = function()
-                                    return self.ai_helper.settings.unit_cat_area ~= false
-                                end,
-                                callback = function()
-                                    local curr = self.ai_helper.settings.unit_cat_area ~= false
-                                    self.ai_helper:saveSettings({ unit_cat_area = not curr })
-                                    if self.scanBookForUnits then self:scanBookForUnits() end
-                                end
-                            }
-                        }
-                    }
-                },
-                separator = true,
-            },
-            {
-                text = self.loc:t("menu_ai_settings"),
-                keep_menu_open = true,
-                sub_item_table = {
-                    {
-                        text = self.loc:t("menu_primary_ai_model") or "Primary AI Model",
-                        keep_menu_open = true,
-                        sub_item_table_func = function() return self:getAIModelSelectionMenu("primary") end
-                    },
-                    {
-                        text = self.loc:t("menu_secondary_ai_model") or "Secondary AI Model",
-                        keep_menu_open = true,
-                        sub_item_table_func = function() return self:getAIModelSelectionMenu("secondary") end,
-                    },
-                    {
-                        text = self.loc:t("menu_reasoning_effort") or "AI Reasoning Effort",
-                        keep_menu_open = true,
-                        callback = function() self:showReasoningEffortSettings() end,
-                        separator = true,
-                    },
-                    {
-                        is_api_keys = true,
-                        text = self.loc:t("menu_api_keys") or "API Keys & Providers", 
-                        keep_menu_open = true,
-                        sub_item_table_func = function() return self:getAPIKeysMenu() end,
-                        separator = true,
-                    },
-                    {
-                        text = self.loc:t("menu_view_config") or "View All Config Values", 
-                        keep_menu_open = true,
-                        callback = function() self:showConfigSummary() end,
-                    },
-                }
-            },
-            {
-                text = self.loc:t("menu_language") or "Language",
-                keep_menu_open = true,
-                callback = function() self:showLanguageSelection() end,
-            }
-        }
-    })
-
-    table.insert(items, {
-        text = self.loc:t("menu_maintenance") or "Maintenance",
-        keep_menu_open = true,
-        sub_item_table = {
-            {
-                text = self.loc:t("menu_rebuild_xray") or "Rebuild X-Ray Data (Clean Fetch)",
-                keep_menu_open = true,
-                callback = function() self:confirmAndRebuildXRay() end,
-                separator = true,
-            },
-            {
-                text = self.loc:t("menu_clear_cache"),
-                keep_menu_open = true,
-                callback = function() self:clearCache() end,
-            },
-            {
-                text = self.loc:t("menu_clear_logs") or "Clear Logs",
-                keep_menu_open = true,
-                callback = function() self:clearLogs() end,
-            },
-            {
-                text = self.loc:t("menu_view_log") or "View Log",
-                keep_menu_open = true,
-                callback = function() self:viewLog() end,
-            },
-            {
-                text = self.loc:t("menu_beta_channel") or "Beta Channel Settings",
-                keep_menu_open = true,
-                callback = function() self:showBetaChannelSettings() end,
-            },
-            {
-                text = self.loc:t("updater_check") or "Check for Updates",
-                keep_menu_open = true,
-                callback = function()
-                    local updater = require(plugin_path .. "xray_updater")
-                    updater.checkForUpdates(self.loc, self.ai_helper.settings.beta_channel_enabled)
-                end,
-            },
-        }
-    })
-
-    table.insert(items, {
-        text = _t(self, "menu_about", "About X-Ray"),
-        keep_menu_open = true,
-        callback = function() self:showAbout() end,
-    })
-
-    self.current_xray_menu_table = items
-    return items
-end
-
-
-
-function XRayPlugin:addToMainMenu(menu_items)
-    menu_items.xray = {
-        is_xray = true,
-        text = _t(self, "menu_xray", "X-Ray"),
-
-        sorting_hint = "tools",
-        callback = function() self:showQuickXRayMenu() end,
-        hold_callback = function() self:showFullXRayMenu() end,
-        sub_item_table_func = function() return self:getSubMenuItems() end,
-    }
-end
-
--- Extracted functions are now loaded via mixins (xray_data, xray_ui, xray_fetch, xray_mentions)
-
-function XRayPlugin:showUnitStyleCard()
-    local Screen = require("device").screen
-    local Font = require("ui/font")
-    local Geom = require("ui/geometry")
-    local Blitbuffer = require("ffi/blitbuffer")
-    local UIManager = require("ui/uimanager")
-    local FrameContainer = require("ui/widget/container/framecontainer")
-    local InputContainer = require("ui/widget/container/inputcontainer")
-    local CenterContainer = require("ui/widget/container/centercontainer")
-    local VerticalGroup = require("ui/widget/verticalgroup")
-    local HorizontalGroup = require("ui/widget/horizontalgroup")
-    local TextWidget = require("ui/widget/textwidget")
-    local Button = require("ui/widget/button")
-    local MovableContainer = require("ui/widget/container/movablecontainer")
-    local GestureRange = require("ui/gesturerange")
-    local VerticalSpan = require("ui/widget/verticalspan")
-    local WidgetContainer = require("ui/widget/container/widgetcontainer")
-    local RenderText = require("ui/rendertext")
-    local OverlapGroup = require("ui/widget/overlapgroup")
-    local LineWidget = require("ui/widget/linewidget")
-    local Widget = require("ui/widget/widget")
-
-    local xray_theme = require(plugin_path .. "xray_theme")
-
-    local function sc(val)
-        return Screen:scaleBySize(val)
-    end
-
-    local sw = Screen:getWidth()
-    local sh = Screen:getHeight()
-    local dialog_w = math.min(sw - sc(20), sc(380))
-
-    local fs = 20
-    if G_reader_settings then
-        fs = G_reader_settings:readSetting("cre_font_size") or 20
-    end
-    -- Clamp UI fonts to reasonable sizes based on reader settings
-    local ui_font_size = math.max(14, math.min(fs, 24))
-    local label_font_size = math.max(11, math.min(fs - 4, 18))
-    local title_font_size = math.max(10, math.min(fs - 5, 15))
-
-    local overlay
-    local focused_row = 1
-    local focused_col = 1
-    local refresh
-
-    local row_definitions = {}
-
-    refresh = function()
-        local settings = self.ai_helper.settings or {}
-        local underline_style = settings.unit_underline_style or "wavy"
-        local underline_thickness = tonumber(settings.unit_underline_thickness) or 2
-        local underline_intensity = settings.unit_underline_intensity or "light"
-        local tooltip_timeout = tonumber(settings.unit_tooltip_timeout) or 4
-
-        local function saveSetting(key, val)
-            self.ai_helper:saveSettings({ [key] = val })
-            local is_visual = (key == "unit_underline_style" or key == "unit_underline_thickness" or key == "unit_underline_intensity" or key == "unit_tooltip_timeout")
-            if not is_visual then
-                if self.scanBookForUnits then self:scanBookForUnits() end
-            else
-                if self.ui and self.ui.view and self.ui.view.dialog then
-                    UIManager:setDirty(self.ui.view.dialog, "ui")
-                end
-            end
-            refresh()
-        end
-
-        row_definitions = {
-            {
-                key = "unit_underline_style",
-                options = {
-                    { text = self.loc:t("unit_underline_solid") or "Solid", value = "solid" },
-                    { text = self.loc:t("unit_underline_wavy") or "Wavy", value = "wavy" }
-                },
-                current = underline_style,
-            },
-            {
-                key = "unit_underline_style",
-                options = {
-                    { text = self.loc:t("unit_underline_dotted") or "Dotted", value = "dotted" },
-                    { text = self.loc:t("unit_underline_dashed") or "Dashed", value = "dashed" }
-                },
-                current = underline_style,
-            },
-            {
-                key = "unit_underline_style",
-                options = {
-                    { text = self.loc:t("unit_underline_double") or "Double", value = "double" },
-                    { text = self.loc:t("unit_underline_invisible") or "Invisible", value = "invisible" }
-                },
-                current = underline_style,
-            },
-            {
-                key = "unit_underline_thickness",
-                options = {
-                    { text = "1px", value = 1 },
-                    { text = "2px", value = 2 },
-                    { text = "3px", value = 3 }
-                },
-                current = underline_thickness,
-            },
-            {
-                key = "unit_underline_intensity",
-                options = {
-                    { text = self.loc:t("unit_intensity_light") or "Light", value = "light" },
-                    { text = self.loc:t("unit_intensity_medium") or "Medium", value = "medium" },
-                    { text = self.loc:t("unit_intensity_dark") or "Dark", value = "dark" }
-                },
-                current = underline_intensity,
-            },
-            {
-                key = "unit_tooltip_timeout",
-                options = {
-                    { text = "2s", value = 2 },
-                    { text = "4s", value = 4 },
-                    { text = "8s", value = 8 },
-                    { text = self.loc:t("unit_timeout_never") or "Never", value = 0 }
-                },
-                current = tooltip_timeout,
-            },
-            {
-                key = "close",
-                options = {
-                    { text = self.loc:t("close") or "Close", value = "close" }
-                },
-                current = nil,
-            }
-        }
-
-        local num_rows = #row_definitions
-        if focused_row > num_rows then focused_row = num_rows end
-        if focused_row < 1 then focused_row = 1 end
-
-        local cur_row_opts = row_definitions[focused_row].options
-        if focused_col > #cur_row_opts then focused_col = #cur_row_opts end
-        if focused_col < 1 then focused_col = 1 end
-
-        local function option_row(row_idx)
-            local rdef = row_definitions[row_idx]
-            local options = rdef.options
-            local current = rdef.current
-            local key = rdef.key
-
-            local row = { align = "center" }
-            for col_i, opt in ipairs(options) do
-                if col_i > 1 then
-                    table.insert(row, WidgetContainer:new{ dimen = Geom:new{ w = sc(12), h = 1 } })
-                end
-                local value = opt.value
-                local is_selected = (value == current)
-                local is_focused = (row_idx == focused_row and col_i == focused_col)
-                local dot_char = is_selected and "●" or "○"
-                
-                local frame = FrameContainer:new{
-                    bordersize = is_focused and (xray_theme.border_focus or sc(3)) or (is_selected and (xray_theme.border_btn or sc(1)) or sc(1)),
-                    radius = xray_theme.radius_btn,
-                    padding = sc(6),
-                    color = is_focused and (xray_theme.color_focus_border or Blitbuffer.COLOR_BLACK) or (is_selected and xray_theme.color_border or xray_theme.color_section_rule),
-                    background = is_focused and (xray_theme.color_focus_bg or Blitbuffer.Color8(215)) or (is_selected and Blitbuffer.Color8(240) or xray_theme.color_bg),
-                    HorizontalGroup:new{
-                        align = "center",
-                        TextWidget:new{ text = dot_char, face = Font:getFace("cfont", ui_font_size), bold = is_focused or is_selected },
-                        WidgetContainer:new{ dimen = Geom:new{ w = sc(4), h = 1 } },
-                        TextWidget:new{ text = opt.text, face = Font:getFace("cfont", ui_font_size), bold = is_focused or is_selected },
-                    }
-                }
-                local item = InputContainer:new{ frame }
-                item.ges_events = {
-                    Tap = {
-                        GestureRange:new{
-                            ges = "tap",
-                            range = function() return frame.dimen end
-                        }
-                    }
-                }
-                item.onTap = function()
-                    focused_row = row_idx
-                    focused_col = col_i
-                    saveSetting(key, value)
-                    return true
-                end
-                table.insert(row, item)
-            end
-            return HorizontalGroup:new(row)
-        end
-
-        local UnderlinePreview = Widget:extend{
-            width = 0,
-            height = 0,
-            underline_style = underline_style,
-            underline_thickness = underline_thickness,
-            underline_color_val = nil,
-            plugin = nil,
-        }
-        function UnderlinePreview:getSize()
-            return Geom:new{ w = self.width, h = self.height }
-        end
-        function UnderlinePreview:paintTo(bb, x, y)
-            local plugin = self.plugin
-            if plugin and plugin._draw_underline then
-                local grey = 150
-                if underline_intensity == "light" then
-                    grey = 200
-                elseif underline_intensity == "dark" then
-                    grey = 30
-                end
-                local Screen = require("device").screen
-                local thickness = Screen:scaleBySize(self.underline_thickness)
-                local box = { x = x, y = y, w = self.width, h = self.height }
-                plugin._draw_underline(bb, box, self.underline_style, grey, thickness, self.underline_thickness, plugin.path)
-            end
-        end
-
-        local preview_face = Font:getFace("cfont", ui_font_size + 2)
-        local sample_text = TextWidget:new{
-            text = "walked 2 miles today",
-            face = preview_face,
-            alignment = "center",
-        }
-        local sample_size = sample_text:getSize()
-        local sample_w = (sample_size and sample_size.w or 200) + sc(20)
-        local sample_h = sample_size and sample_size.h or 30
-
-        local preview_line = UnderlinePreview:new{
-            width = sample_w,
-            height = sample_h + sc(12),
-            underline_style = underline_style,
-            underline_thickness = underline_thickness,
-            plugin = self,
-        }
-
-        local popup_bubble = FrameContainer:new{
-            padding = sc(4),
-            padding_h = sc(12),
-            bordersize = sc(1),
-            color = Blitbuffer.COLOR_BLACK,
-            background = Blitbuffer.COLOR_WHITE,
-            radius = sc(2),
-            TextWidget:new{
-                text = "3.22 km",
-                face = Font:getFace("cfont", ui_font_size),
-                alignment = "center",
-            }
-        }
-
-        local arrow_widget = self._PointerArrow and self._PointerArrow:new{
-            point_down = true,
-            width = sc(12),
-            height = sc(6),
-            color = Blitbuffer.COLOR_BLACK,
-        }
-
-        local preview_bubble_vg = VerticalGroup:new{
-            align = "center",
-            popup_bubble,
-        }
-        if arrow_widget then
-            table.insert(preview_bubble_vg, arrow_widget)
-        end
-
-        local preview_content = VerticalGroup:new{
-            align = "center",
-            preview_bubble_vg,
-            VerticalSpan:new{ width = sc(2) },
-            sample_text,
-            VerticalSpan:new{ width = sc(1) },
-            preview_line,
-        }
-
-        local preview_panel = CenterContainer:new{
-            dimen = Geom:new{ w = dialog_w - sc(28), h = sc(85) },
-            FrameContainer:new{
-                bordersize = xray_theme.border_preview,
-                color = xray_theme.color_border,
-                padding = sc(8),
-                background = Blitbuffer.COLOR_WHITE,
-                width = dialog_w - sc(28),
-                CenterContainer:new{
-                    dimen = Geom:new{ w = dialog_w - sc(44), h = sc(72) },
-                    preview_content
-                }
-            }
-        }
-
-        local title_label = TextWidget:new{
-            text = self.loc:t("unit_style_preview_title") or "STYLE PREVIEW",
-            face = Font:getFace("cfont", ui_font_size - 1),
-            bold = true,
-            fgcolor = Blitbuffer.COLOR_BLACK,
-        }
-
-        local function label(str)
-            return TextWidget:new{
-                text = str,
-                face = Font:getFace("cfont", ui_font_size - 2),
-                bold = true,
-                fgcolor = Blitbuffer.COLOR_BLACK,
-            }
-        end
-
-        local function span()
-            return VerticalSpan:new{ width = sc(6) }
-        end
-
-        local function divider()
-            return LineWidget:new{
-                dimen = Geom:new{ w = dialog_w - sc(28), h = xray_theme.border_line_h },
-                background = xray_theme.color_section_rule,
-            }
-        end
-
-        local style_row_1 = option_row(1)
-        local style_row_2 = option_row(2)
-        local style_row_3 = option_row(3)
-        local thickness_row = option_row(4)
-        local intensity_row = option_row(5)
-        local timeout_row = option_row(6)
-
-        local is_close_focused = (focused_row == 7)
-        local close_btn = Button:new{
-            text = self.loc:t("close") or "Close",
-            face = Font:getFace("cfont", ui_font_size),
-            bold = is_close_focused,
-            width = dialog_w - sc(32),
-            height = sc(42),
-            bordersize = is_close_focused and (xray_theme.border_focus or sc(3)) or xray_theme.border_btn,
-            color = is_close_focused and (xray_theme.color_focus_border or Blitbuffer.COLOR_BLACK) or xray_theme.color_border,
-            background = is_close_focused and (xray_theme.color_focus_bg or Blitbuffer.Color8(215)) or nil,
-            radius = xray_theme.radius_btn,
-            callback = function()
-                if overlay then overlay:onClose() end
-            end
-        }
-
-        local card = FrameContainer:new{
-            padding = sc(12),
-            radius = xray_theme.radius_window,
-            bordersize = sc(2),
-            color = Blitbuffer.COLOR_BLACK,
-            background = xray_theme.color_bg,
-            width = dialog_w - sc(2),
-            VerticalGroup:new{
-                align = "left",
-                title_label,
-                span(),
-                preview_panel,
-                span(),
-                label(self.loc:t("unit_underline_style_label") or "Underline Style"),
-                style_row_1,
-                WidgetContainer:new{ dimen = Geom:new{ w = 1, h = sc(4) } },
-                style_row_2,
-                WidgetContainer:new{ dimen = Geom:new{ w = 1, h = sc(4) } },
-                style_row_3,
-                span(),
-                label(self.loc:t("unit_underline_thickness_label") or "Underline Thickness"),
-                thickness_row,
-                span(),
-                label(self.loc:t("unit_underline_intensity_label") or "Underline Intensity"),
-                intensity_row,
-                span(),
-                label(self.loc:t("unit_tooltip_timeout_label") or "Tooltip Timeout"),
-                timeout_row,
-                span(),
-                divider(),
-                span(),
-                close_btn,
-            }
-        }
-
-        local card_outer = FrameContainer:new{
-            bordersize = sc(1),
-            color = Blitbuffer.Color8(180),
-            padding = 0,
-            background = xray_theme.color_bg,
-            radius = xray_theme.radius_window,
-            width = dialog_w,
-            card
-        }
-
-        local movable = MovableContainer:new{ card_outer }
-        if self._styling_offset then
-            movable:setMovedOffset(self._styling_offset)
-        end
-
-        local orig_handleEvent = movable.handleEvent
-        movable.handleEvent = function(this, ev)
-            local res = orig_handleEvent(this, ev)
-            if ev.type == "Gesture" or ev.type == "Pan" or ev.type == "Hold" then
-                self._styling_offset = this.moved_offset
-            end
-            return res
-        end
-
-        local main_center = CenterContainer:new{
-            dimen = Geom:new{ w = sw, h = sh },
-            movable
-        }
-
-        if overlay then
-            overlay[1] = main_center
-            UIManager:setDirty(overlay, "ui")
-        else
-            overlay = InputContainer:new{
-                key_events = {
-                    FocusUp = {
-                        { "Up" },
-                        { "PrevPage" },
-                    },
-                    FocusDown = {
-                        { "Down" },
-                        { "NextPage" },
-                    },
-                    FocusLeft = {
-                        { "Left" },
-                    },
-                    FocusRight = {
-                        { "Right" },
-                    },
-                    Select = {
-                        { "Return" },
-                        { "KP_Enter" },
-                        { "Enter" },
-                        { "Press" },
-                        { "Select" },
-                        { "Space" },
-                    },
-                    Close = {
-                        { "Escape" },
-                        { "Back" },
-                        { "q" },
-                        { "Q" },
-                    },
-                },
-                main_center
-            }
-
-            if Device and Device.input and Device.input.group then
-                if Device.input.group.Enter then table.insert(overlay.key_events.Select, { Device.input.group.Enter }) end
-                if Device.input.group.Select then table.insert(overlay.key_events.Select, { Device.input.group.Select }) end
-                if Device.input.group.Back then table.insert(overlay.key_events.Close, { Device.input.group.Back }) end
-            end
-
-            overlay.onFocusUp = function()
-                if focused_row > 1 then
-                    focused_row = focused_row - 1
-                else
-                    focused_row = num_rows
-                end
-                local opts = row_definitions[focused_row].options
-                if focused_col > #opts then focused_col = #opts end
-                refresh()
-                return true
-            end
-
-            overlay.onFocusDown = function()
-                if focused_row < num_rows then
-                    focused_row = focused_row + 1
-                else
-                    focused_row = 1
-                end
-                local opts = row_definitions[focused_row].options
-                if focused_col > #opts then focused_col = #opts end
-                refresh()
-                return true
-            end
-
-            overlay.onFocusLeft = function()
-                local opts = row_definitions[focused_row].options
-                if focused_col > 1 then
-                    focused_col = focused_col - 1
-                else
-                    focused_col = #opts
-                end
-                refresh()
-                return true
-            end
-
-            overlay.onFocusRight = function()
-                local opts = row_definitions[focused_row].options
-                if focused_col < #opts then
-                    focused_col = focused_col + 1
-                else
-                    focused_col = 1
-                end
-                refresh()
-                return true
-            end
-
-            overlay.onSelect = function()
-                if focused_row <= 6 then
-                    local rdef = row_definitions[focused_row]
-                    local opt = rdef.options[focused_col]
-                    if opt then
-                        saveSetting(rdef.key, opt.value)
-                    end
-                else
-                    overlay:onClose()
-                end
-                return true
-            end
-
-            function overlay:onClose()
-                self._styling_offset = nil
-                UIManager:close(overlay, "ui")
-                return true
-            end
-
-            overlay.handleEvent = function(this, ev)
-                if ev.type == "Key" or ev.type == "KeyPress" or ev.type == "KeyDown" then
-                    local key = ev.key or ev.name or ev.sym
-                    if key == "Return" or key == "KP_Enter" or key == "Enter" or key == "Select" or key == "Space" or key == "Press" then
-                        return this:onSelect()
-                    elseif key == "Up" or key == "PrevPage" or key == "PageUp" then
-                        return this:onFocusUp()
-                    elseif key == "Down" or key == "NextPage" or key == "PageDown" then
-                        return this:onFocusDown()
-                    elseif key == "Left" then
-                        return this:onFocusLeft()
-                    elseif key == "Right" then
-                        return this:onFocusRight()
-                    elseif key == "Escape" or key == "Back" or key == "q" or key == "Q" then
-                        return this:onClose()
-                    end
-                end
-                return InputContainer.handleEvent(this, ev)
-            end
-
-            UIManager:show(overlay, "ui")
-        end
-    end
-
-    refresh()
-end
-
-function XRayPlugin:showUnitAutoScanCard()
-    local XRaySettingsCard = require(plugin_path .. "xray_settings_card")
-    local enabled_text = self.loc:t("unit_auto_scan_enabled") or "Enabled"
-    local disabled_text = self.loc:t("unit_auto_scan_disabled") or "Disabled"
-    XRaySettingsCard.show(self, {
-        title = self.loc:t("unit_auto_scan_settings") or "Auto-Scan Settings",
-        description = self.loc:t("unit_auto_scan_desc") or "Scan books for units automatically:",
-        options = {
-            { text = enabled_text, value = true },
-            { text = disabled_text, value = false },
-        },
-        get_current_func = function()
-            return self.ai_helper.settings.unit_auto_scan_enabled ~= false
-        end,
-        save_func = function(val)
-            self.ai_helper:saveSettings({ unit_auto_scan_enabled = val })
-        end,
-        about_text = self.loc:t("unit_auto_scan_about") or "Scanning can take up to 15-20 seconds for large books. This only happens the first time the book is opened, and the results are saved for the future."
-    })
-end
-
-function XRayPlugin:showUnitScanWrittenNumbersCard()
-    local XRaySettingsCard = require(plugin_path .. "xray_settings_card")
-    local enabled_text = self.loc:t("unit_scan_written_enabled") or "Enabled"
-    local disabled_text = self.loc:t("unit_scan_written_disabled") or "Disabled"
-    XRaySettingsCard.show(self, {
-        title = self.loc:t("unit_scan_written_numbers_title") or "Scan Written Numbers",
-        description = self.loc:t("unit_scan_written_numbers_desc") or "Scan for spelled-out numbers (e.g. 'five miles'):",
-        options = {
-            { text = enabled_text, value = true },
-            { text = disabled_text, value = false },
-        },
-        get_current_func = function()
-            local settings = self.ai_helper.settings
-            if settings.unit_scan_written_numbers ~= nil then
-                return settings.unit_scan_written_numbers == true
-            end
-            local xray_utils = require(plugin_path .. "xray_utils")
-            return not xray_utils:isLowPowerForScan()
-        end,
-        save_func = function(val)
-            self.ai_helper:saveSettings({ unit_scan_written_numbers = val })
-            if self.scanBookForUnits then self:scanBookForUnits() end
-        end,
-        about_text = self.loc:t("unit_scan_written_numbers_about") or "Scanning written-out numbers (like 'five miles') requires a second full-text pass. Skipping this pass on lower-powered devices (Kindle, Kobo, PocketBook) provides a 4x to 5x scan speedup and prevents startup freezes. On faster platforms like Android or desktops, there is no noticeable slowdown."
-    })
-end
-
-function XRayPlugin:showPopupFontSizeCard()
-    local XRaySettingsCard = require(plugin_path .. "xray_settings_card")
-    XRaySettingsCard.show(self, {
-        title = self.loc:t("menu_popup_font_size") or "Popup Font Size",
-        description = self.loc:t("popup_font_size_desc") or "Adjust font size for footnote popups and detail dialogs:",
-        options = {
-            { text = self.loc:t("popup_font_size_auto") or "Auto (Recommended)", value = "auto" },
-            { text = self.loc:t("popup_font_size_small") or "Small", value = "small" },
-            { text = self.loc:t("popup_font_size_normal") or "Normal", value = "normal" },
-            { text = self.loc:t("popup_font_size_large") or "Large", value = "large" },
-            { text = self.loc:t("popup_font_size_xlarge") or "Extra Large", value = "xlarge" },
-        },
-        get_current_func = function()
-            local s = self.ai_helper and self.ai_helper.settings
-            return (s and s.popup_font_size) or "auto"
-        end,
-        save_func = function(val)
-            if self.ai_helper then
-                if self.ai_helper.saveSettings then
-                    self.ai_helper:saveSettings({ popup_font_size = val })
-                elseif self.ai_helper.settings then
-                    self.ai_helper.settings.popup_font_size = val
-                end
-            end
-        end,
-        about_text = self.loc:t("popup_font_size_about") or "Popup font sizes automatically adjust based on your current book font size and optimize for languages with complex scripts like Arabic. Use this setting to adjust the overall display to your reading preference."
-    })
-end
-
--- Resolves the exact touch menu path (e.g. "4.1.8.6") to an X-Ray submenu
-local function findXRayMenuPath(self, target_key)
-    if not self.ui or not self.ui.menu then return nil end
-    if not target_key or target_key == "xray" then
-        return "xray"
-    end
-    local reader_menu = self.ui.menu
-    if not reader_menu.tab_item_table then
-        reader_menu:setUpdateItemTable()
-    end
-    local tab_item_table = reader_menu.tab_item_table
-    if not tab_item_table then return nil end
-
-    local function searchMenu(items, current_path)
-        for idx, item in ipairs(items) do
-            local path = current_path == "" and tostring(idx) or (current_path .. "." .. idx)
-            if target_key == "unit_converter" and item.is_unit_converter then
-                return path
-            elseif target_key == "api_keys" and (item.is_api_keys or (item.text and item.text:find("API Keys"))) then
-                return path
-            end
-            local submenu = item.sub_item_table
-            if not submenu and type(item.sub_item_table_func) == "function" then
-                submenu = item.sub_item_table_func()
-            end
-            if submenu then
-                local found = searchMenu(submenu, path)
-                if found then
-                    return found
-                end
-            end
-        end
-        return nil
-    end
-
-    for tab_idx, tab_items in ipairs(tab_item_table) do
-        for item_idx, item in ipairs(tab_items) do
-            if item.id == "xray" then
-                local submenu = item.sub_item_table
-                if not submenu and type(item.sub_item_table_func) == "function" then
-                    submenu = item.sub_item_table_func()
-                end
-                if submenu then
-                    local sub_path = searchMenu(submenu, "")
-                    if sub_path then
-                        local path = string.format("%d.%d.%s", tab_idx, item_idx, sub_path)
-                        self:log("XRayPlugin: findXRayMenuPath resolved path: " .. tostring(path))
-                        return path
-                    end
-                end
-            end
-        end
-    end
-    self:log("XRayPlugin: findXRayMenuPath failed to resolve path for " .. tostring(target_key))
-    return nil
-end
-
-function XRayPlugin:openReaderMenuToPath(target_key)
-    local UIManager = require("ui/uimanager")
-    if self.xray_menu then
-        pcall(function() UIManager:close(self.xray_menu) end)
-        self.xray_menu = nil
-    end
-
-    UIManager:scheduleIn(0.1, function()
-        if self.destroyed or not self.ui or not self.ui.document then return end
-        if not (self.ui and self.ui.menu) then
-            if self.showFullXRayMenuStandalone then
-                self:showFullXRayMenuStandalone()
-            end
-            return
-        end
-
-        local reader_menu = self.ui.menu
-        if not reader_menu.tab_item_table then
-            reader_menu:setUpdateItemTable()
-        end
-        local tab_item_table = reader_menu.tab_item_table
-        if not tab_item_table then
-            if self.showFullXRayMenuStandalone then
-                self:showFullXRayMenuStandalone()
-            end
-            return
-        end
-
-        local xray_tab_idx, xray_item_idx, xray_item
-        for tab_idx, tab_items in ipairs(tab_item_table) do
-            for item_idx, item in ipairs(tab_items) do
-                if item.id == "xray" then
-                    xray_tab_idx = tab_idx
-                    xray_item_idx = item_idx
-                    xray_item = item
-                    break
-                end
-            end
-            if xray_tab_idx then break end
-        end
-
-        if not xray_tab_idx or not xray_item then
-            self:log("XRayPlugin: Unable to locate X-Ray in reader menu, falling back to standalone menu")
-            if self.showFullXRayMenuStandalone then
-                self:showFullXRayMenuStandalone()
-            end
-            return
-        end
-
-        if not reader_menu.menu_container then
-            reader_menu:onShowMenu(xray_tab_idx)
-        end
-
-        local touch_menu = reader_menu.menu_container and reader_menu.menu_container[1]
-        if not touch_menu then return end
-
-        if not target_key or target_key == "xray" then
-            if touch_menu.switchMenuTab then
-                touch_menu:switchMenuTab(xray_tab_idx)
-                if touch_menu.bar and touch_menu.bar.switchToTab then
-                    touch_menu.bar:switchToTab(xray_tab_idx)
-                end
-            end
-            xray_item.idx = xray_item.idx or xray_item_idx
-            if touch_menu.onMenuSelect then
-                touch_menu:onMenuSelect(xray_item)
-            end
-        else
-            local path = findXRayMenuPath(self, target_key)
-            if path and touch_menu.openMenu then
-                touch_menu:openMenu(path, false)
-            end
-        end
-    end)
-end
-
-findUnitConverterMenuPath = function(self)
-    return findXRayMenuPath(self, "unit_converter")
-end
-
--- Shows the "New Feature" promotion card for the Unit Converter
-function XRayPlugin:showUnitConverterNewFeatureCard()
-    local Screen = require("device").screen
-    local Font = require("ui/font")
-    local Geom = require("ui/geometry")
-    local Blitbuffer = require("ffi/blitbuffer")
-    local UIManager = require("ui/uimanager")
-    local FrameContainer = require("ui/widget/container/framecontainer")
-    local InputContainer = require("ui/widget/container/inputcontainer")
-    local CenterContainer = require("ui/widget/container/centercontainer")
-    local VerticalGroup = require("ui/widget/verticalgroup")
-    local HorizontalGroup = require("ui/widget/horizontalgroup")
-    local TextWidget = require("ui/widget/textwidget")
-    local Button = require("ui/widget/button")
-    local GestureRange = require("ui/gesturerange")
-    local VerticalSpan = require("ui/widget/verticalspan")
-    local WidgetContainer = require("ui/widget/container/widgetcontainer")
-    local MovableContainer = require("ui/widget/container/movablecontainer")
-    local TextBoxWidget = require("ui/widget/textboxwidget")
-    local LineWidget = require("ui/widget/linewidget")
-    local xray_theme = require(plugin_path .. "xray_theme")
-
-    local function sc(val)
-        return Screen:scaleBySize(val)
-    end
-
-    local sw = Screen:getWidth()
-    local sh = Screen:getHeight()
-    local dialog_w = math.min(sw - sc(20), sc(460))
-
-    local fs = 20
-    if G_reader_settings then
-        fs = G_reader_settings:readSetting("cre_font_size") or 20
-    end
-    local ui_font_size = math.max(14, math.min(fs, 24))
-    local title_font_size = math.max(10, math.min(fs - 5, 15))
-
-    local overlay
-    local selected_action = "keep_enabled" -- Default selection
-
-    local function span()
-        return VerticalSpan:new{ width = xray_theme.gap }
-    end
-
-    -- 2. Main layout loop
-    local function renderCard()
-        if overlay then
-            UIManager:close(overlay, "ui")
-        end
-
-        local title_label = TextWidget:new{
-            text = (self.loc:t("new_feature") or "New Feature"):upper(),
-            face = Font:getFace("infofont", title_font_size),
-            fgcolor = xray_theme.color_label_dim or Blitbuffer.Color8(120),
-        }
-
-        local headline_label = TextWidget:new{
-            text = self.loc:t("unit_conv_headline") or "Unit Converter",
-            face = Font:getFace("cfont", ui_font_size + 2),
-            bold = true,
-            fgcolor = Blitbuffer.COLOR_BLACK,
-        }
-
-        local description_box = TextBoxWidget:new{
-            text = self.loc:t("unit_conv_new_feature_desc") or "X-Ray now detects measurements (lengths, weights, temperature) in your books and highlights them with a subtle underline. Tap any highlighted unit to see its converted value in a popup tooltip.\n\nNote: A scan is required the first time a book is opened.",
-            face = Font:getFace("cfont", ui_font_size),
-            width = dialog_w - sc(32),
-            alignment = self:isRTL() and "right" or "left",
-        }
-
-        -- Construct live preview widget elements
-        local Widget = require("ui/widget/widget")
-        local OverlapGroup = require("ui/widget/overlapgroup")
-        local RenderText = require("ui/rendertext")
-
-        local settings = self.ai_helper and self.ai_helper.settings or {}
-        local underline_style = settings.unit_underline_style or "wavy"
-        local underline_thickness = tonumber(settings.unit_underline_thickness) or 2
-        local underline_intensity = settings.unit_underline_intensity or "light"
-
-        local UnderlinePreview = Widget:extend{
-            width = 0,
-            height = 0,
-            underline_style = underline_style,
-            underline_thickness = underline_thickness,
-            underline_color_val = nil,
-            plugin = nil,
-        }
-        function UnderlinePreview:getSize()
-            return Geom:new{ w = self.width, h = self.height }
-        end
-        function UnderlinePreview:paintTo(bb, x, y)
-            local plugin = self.plugin
-            if plugin and plugin._draw_underline then
-                local grey = 150
-                if underline_intensity == "light" then
-                    grey = 200
-                elseif underline_intensity == "dark" then
-                    grey = 30
-                end
-                local thickness = Screen:scaleBySize(self.underline_thickness)
-                local box = { x = x, y = y, w = self.width, h = self.height }
-                plugin._draw_underline(bb, box, self.underline_style, grey, thickness, self.underline_thickness, plugin.path)
-            end
-        end
-
-        local preview_face = Font:getFace("cfont", ui_font_size + 2)
-        local sample_text = TextWidget:new{
-            text = "walked 2 miles today",
-            face = preview_face,
-            alignment = "center",
-        }
-        local sample_size = sample_text:getSize()
-
-        local underline_color_val
-        if underline_intensity == "light" then
-            underline_color_val = Blitbuffer.Color8(200)
-        elseif underline_intensity == "dark" then
-            underline_color_val = Blitbuffer.Color8(30)
-        else
-            underline_color_val = Blitbuffer.Color8(120)
-        end
-
-        local w_walked = RenderText:sizeUtf8Text(0, 9999, preview_face, "walked ", false, false).x
-        local w_miles = RenderText:sizeUtf8Text(0, 9999, preview_face, "2 miles", false, false).x
-
-        local underline_widget = UnderlinePreview:new{
-            width = w_miles,
-            height = sample_size.h,
-            underline_style = underline_style,
-            underline_thickness = underline_thickness,
-            underline_color_val = underline_color_val,
-            overlap_offset = { w_walked, 0 },
-            plugin = self,
-        }
-
-        local preview_example = OverlapGroup:new{
-            dimen = sample_size,
-            sample_text,
-            underline_widget,
-        }
-
-        local tooltip_text = "3.22 km"
-        local tooltip_face = Font:getFace("cfont", fs)
-        local pad_h = 28
-        local pad_v = math.floor(fs * 0.55)
-        local text_size = RenderText:sizeUtf8Text(0, 9999, tooltip_face, tooltip_text, false, false)
-        local text_w = text_size.x
-        local tooltip_max_w = dialog_w - sc(64)
-        local popup_w = math.min(tooltip_max_w, text_w + pad_h * 2)
-
-        local tb = TextWidget:new{
-            text = tooltip_text,
-            face = tooltip_face,
-        }
-
-        local border_sz = sc(2)
-        local preview_tooltip = FrameContainer:new{
-            background = Blitbuffer.COLOR_WHITE,
-            bordersize = border_sz,
-            color = Blitbuffer.COLOR_DARK_GRAY,
-            radius = 0,
-            padding_top = pad_v,
-            padding_bottom = pad_v,
-            padding_left = pad_h,
-            padding_right = pad_h,
-            width = popup_w,
-            VerticalGroup:new{
-                align = "center",
-                tb
-            }
-        }
-
-        local card_size = preview_tooltip:getSize()
-        local card_h = card_size.h
-
-        local arrow_w = sc(16)
-        local arrow_h = sc(8)
-        local _PointerArrow = self._PointerArrow
-        local preview_arrow = _PointerArrow:new{
-            width = arrow_w,
-            height = arrow_h,
-            direction = "down",
-            apex_offset = arrow_w / 2,
-            border_size = border_sz,
-            border_color = Blitbuffer.COLOR_DARK_GRAY,
-            fill_color = Blitbuffer.COLOR_WHITE,
-        }
-        preview_arrow.overlap_offset = { math.floor((popup_w - arrow_w) / 2), card_h - border_sz }
-
-        local tooltip_with_arrow = OverlapGroup:new{
-            dimen = Geom:new{ w = popup_w, h = card_h + arrow_h - border_sz },
-            preview_tooltip,
-            preview_arrow,
-        }
-
-        local preview_panel = FrameContainer:new{
-            padding = sc(8),
-            radius = xray_theme.radius_window,
-            bordersize = xray_theme.border_preview,
-            color = xray_theme.color_border,
-            background = Blitbuffer.COLOR_WHITE,
-            width = dialog_w - sc(32),
-            VerticalGroup:new{
-                align = "center",
-                HorizontalGroup:new{
-                    align = "center",
-                    tooltip_with_arrow
-                },
-                VerticalSpan:new{ width = sc(2) },
-                CenterContainer:new{
-                    dimen = Geom:new{ w = dialog_w - sc(48), h = sample_size.h },
-                    preview_example
-                }
-            }
-        }
-
-        local content_vg = VerticalGroup:new{
-            align = "left",
-            title_label,
-            span(),
-            headline_label,
-            span(),
-            description_box,
-            span(),
-            preview_panel,
-            span(),
-        }
-
-        local choices = {
-            { text = self.loc:t("unit_action_configure") or "Configure Settings...", value = "configure" },
-            { text = self.loc:t("unit_action_keep") or "Keep Enabled (Default)", value = "keep_enabled" },
-            { text = self.loc:t("unit_action_disable") or "Disable Feature", value = "disable" },
-        }
-
-        for idx, choice in ipairs(choices) do
-            local is_selected = (choice.value == selected_action)
-            local is_focused = (idx == focused_index)
-            local dot_char = is_selected and "●" or "○"
-
-            local row_content = HorizontalGroup:new{ align = "center" }
-            if self:isRTL() then
-                table.insert(row_content, TextBoxWidget:new{
-                    text = choice.text,
-                    face = Font:getFace("cfont", ui_font_size),
-                    fgcolor = Blitbuffer.COLOR_BLACK,
-                    width = dialog_w - sc(72),
-                    alignment = "right",
-                })
-                table.insert(row_content, WidgetContainer:new{ dimen = Geom:new{ w = sc(6), h = 1 } })
-                table.insert(row_content, TextWidget:new{
-                    text = dot_char,
-                    face = Font:getFace("cfont", ui_font_size),
-                })
-            else
-                table.insert(row_content, TextWidget:new{
-                    text = dot_char,
-                    face = Font:getFace("cfont", ui_font_size),
-                })
-                table.insert(row_content, WidgetContainer:new{ dimen = Geom:new{ w = sc(6), h = 1 } })
-                table.insert(row_content, TextBoxWidget:new{
-                    text = choice.text,
-                    face = Font:getFace("cfont", ui_font_size),
-                    fgcolor = Blitbuffer.COLOR_BLACK,
-                    width = dialog_w - sc(72),
-                    alignment = "left",
-                })
-            end
-
-            local frame = FrameContainer:new{
-                bordersize = is_focused and (xray_theme.border_focus or sc(2)) or (is_selected and xray_theme.border_btn or sc(1)),
-                radius = xray_theme.radius_btn,
-                padding = sc(6),
-                color = is_focused and (xray_theme.color_focus_border or Blitbuffer.COLOR_BLACK) or (is_selected and xray_theme.color_border or xray_theme.color_section_rule),
-                background = is_focused and (xray_theme.color_focus_bg or Blitbuffer.Color8(230)) or xray_theme.color_bg,
-                width = dialog_w - sc(32),
-                row_content
-            }
-
-            local item = InputContainer:new{ frame }
-            item.ges_events = {
-                Tap = {
-                    GestureRange:new{
-                        ges = "tap",
-                        range = function()
-                            return Geom:new{
-                                x = frame.dimen.x,
-                                y = frame.dimen.y,
-                                w = dialog_w - sc(32),
-                                h = frame.dimen.h
-                            }
-                        end
-                    }
-                }
-            }
-            item.onTap = function()
-                focused_index = idx
-                selected_action = choice.value
-                renderCard()
-                return true
-            end
-
-            table.insert(content_vg, item)
-            table.insert(content_vg, WidgetContainer:new{ dimen = Geom:new{ w = 1, h = sc(4) } })
-        end
-
-        table.insert(content_vg, span())
-        table.insert(content_vg, LineWidget:new{
-            dimen = Geom:new{ w = dialog_w - sc(32), h = sc(1) },
-            background = xray_theme.color_section_rule,
-        })
-        table.insert(content_vg, span())
-
-        local is_later_focused = (focused_index == 4)
-        local is_confirm_focused = (focused_index == 5)
-
-        -- Action Buttons (Confirm & Ask Later)
-        local confirm_btn = Button:new{
-            text = self.loc:t("confirm") or "Confirm",
-            face = Font:getFace("cfont", ui_font_size),
-            width = (dialog_w - sc(40)) / 2,
-            height = sc(42),
-            bordersize = is_confirm_focused and (xray_theme.border_focus or sc(2)) or xray_theme.border_btn,
-            background = is_confirm_focused and (xray_theme.color_focus_bg or Blitbuffer.Color8(230)) or nil,
-            radius = xray_theme.radius_btn,
-            callback = function()
-                -- Save prompted state
-                self.ai_helper:saveSettings({ unit_new_feature_prompt_seen = true })
-                if overlay then
-                    UIManager:close(overlay, "ui")
-                    overlay = nil
-                end
-
-                if selected_action == "configure" then
-                    self.ai_helper:saveSettings({ unit_converter_enabled = true })
-                    
-                    UIManager:scheduleIn(0.1, function()
-                        if self.destroyed or not self.ui or not self.ui.document then return end
-                        if self.ui and self.ui.menu then
-                            if not self.ui.menu.menu_container then
-                                self.ui.menu:onShowMenu()
-                            end
-                            local touch_menu = self.ui.menu.menu_container and self.ui.menu.menu_container[1]
-                            if touch_menu then
-                                local path = findUnitConverterMenuPath(self)
-                                if path then
-                                    touch_menu:openMenu(path, false)
-                                end
-                            end
-                        end
-                    end)
-                elseif selected_action == "keep_enabled" then
-                    self.ai_helper:saveSettings({ unit_converter_enabled = true })
-                    if self.scanBookForUnits then self:scanBookForUnits() end
-                elseif selected_action == "disable" then
-                    self.ai_helper:saveSettings({ unit_converter_enabled = false })
-                    self:clearUnitUnderlines()
-                end
-            end
-        }
-
-        local later_btn = Button:new{
-            text = self.loc:t("ask_later") or "Ask Later",
-            face = Font:getFace("cfont", ui_font_size),
-            width = (dialog_w - sc(40)) / 2,
-            height = sc(42),
-            bordersize = is_later_focused and (xray_theme.border_focus or sc(2)) or xray_theme.border_btn,
-            background = is_later_focused and (xray_theme.color_focus_bg or Blitbuffer.Color8(230)) or nil,
-            radius = xray_theme.radius_btn,
-            callback = function()
-                if overlay then
-                    UIManager:close(overlay, "ui")
-                    overlay = nil
-                end
-                if self.scanBookForUnits then self:scanBookForUnits() end
-            end
-        }
-
-        local btn_row = HorizontalGroup:new{
-            align = "center",
-            later_btn,
-            WidgetContainer:new{ dimen = Geom:new{ w = sc(8), h = 1 } },
-            confirm_btn,
-        }
-        table.insert(content_vg, btn_row)
-
-        local card = FrameContainer:new{
-            padding = sc(12),
-            radius = xray_theme.radius_window,
-            bordersize = sc(2),
-            color = Blitbuffer.COLOR_BLACK,
-            background = xray_theme.color_bg,
-            width = dialog_w - sc(2),
-            content_vg
-        }
-
-        local card_outer = FrameContainer:new{
-            bordersize = sc(1),
-            color = Blitbuffer.Color8(180),
-            padding = 0,
-            background = xray_theme.color_bg,
-            radius = xray_theme.radius_window,
-            width = dialog_w,
-            card
-        }
-
-        local main_center = CenterContainer:new{
-            dimen = Geom:new{ w = sw, h = sh },
-            MovableContainer:new{ card_outer }
-        }
-
-        if overlay then
-            overlay[1] = main_center
-            UIManager:setDirty(overlay, "ui")
-        else
-            overlay = InputContainer:new{
-                key_events = {
-                    FocusUp = {
-                        { "Up" },
-                        { "PrevPage" },
-                    },
-                    FocusDown = {
-                        { "Down" },
-                        { "NextPage" },
-                    },
-                    FocusLeft = {
-                        { "Left" },
-                    },
-                    FocusRight = {
-                        { "Right" },
-                    },
-                    Select = {
-                        { "Return" },
-                        { "KP_Enter" },
-                        { "Enter" },
-                        { "Press" },
-                        { "Select" },
-                        { "Space" },
-                    },
-                    Close = {
-                        { "Escape" },
-                        { "Back" },
-                        { "q" },
-                        { "Q" },
-                    },
-                },
-                main_center
-            }
-
-            if Device and Device.input and Device.input.group then
-                if Device.input.group.Enter then table.insert(overlay.key_events.Select, { Device.input.group.Enter }) end
-                if Device.input.group.Select then table.insert(overlay.key_events.Select, { Device.input.group.Select }) end
-                if Device.input.group.Back then table.insert(overlay.key_events.Close, { Device.input.group.Back }) end
-            end
-
-            overlay.onFocusUp = function()
-                if focused_index > 1 then
-                    focused_index = focused_index - 1
-                else
-                    focused_index = 5
-                end
-                renderCard()
-                return true
-            end
-
-            overlay.onFocusDown = function()
-                if focused_index < 5 then
-                    focused_index = focused_index + 1
-                else
-                    focused_index = 1
-                end
-                renderCard()
-                return true
-            end
-
-            overlay.onFocusLeft = function()
-                if focused_index == 5 then
-                    focused_index = 4
-                    renderCard()
-                end
-                return true
-            end
-
-            overlay.onFocusRight = function()
-                if focused_index == 4 then
-                    focused_index = 5
-                    renderCard()
-                end
-                return true
-            end
-
-            overlay.onSelect = function()
-                if focused_index >= 1 and focused_index <= 3 then
-                    selected_action = choices[focused_index].value
-                    renderCard()
-                elseif focused_index == 4 then
-                    later_btn.callback()
-                elseif focused_index == 5 then
-                    confirm_btn.callback()
-                end
-                return true
-            end
-
-            overlay.onClose = function()
-                if overlay then
-                    UIManager:close(overlay, "ui")
-                    overlay = nil
-                end
-                return true
-            end
-
-            overlay.handleEvent = function(this, ev)
-                if ev.type == "Key" or ev.type == "KeyPress" or ev.type == "KeyDown" then
-                    local key = ev.key or ev.name or ev.sym
-                    if key == "Return" or key == "KP_Enter" or key == "Enter" or key == "Select" or key == "Space" or key == "Press" then
-                        return this:onSelect()
-                    elseif key == "Up" or key == "PrevPage" or key == "PageUp" then
-                        return this:onFocusUp()
-                    elseif key == "Down" or key == "NextPage" or key == "PageDown" then
-                        return this:onFocusDown()
-                    elseif key == "Left" then
-                        return this:onFocusLeft()
-                    elseif key == "Right" then
-                        return this:onFocusRight()
-                    elseif key == "Escape" or key == "Back" or key == "q" or key == "Q" then
-                        return this:onClose()
-                    end
-                end
-                return InputContainer.handleEvent(this, ev)
-            end
-
-            UIManager:show(overlay, "ui")
-        end
-    end
-
-    renderCard()
-end
-
--- --- Book Type Detection Engine ---
-
-local function isArchiveFormat(path)
-    if not path then return false end
-    local ext = path:match("%.([^%.]+)$")
-    if not ext then return false end
-    ext = ext:lower()
-    return ext == "cbz" or ext == "cbr" or ext == "cb7" or ext == "cbt"
-end
-
-function XRayPlugin:detectBookTypeHeuristic()
-    local book_path = self.ui and self.ui.document and self.ui.document.file
-    if not book_path then return "unknown", false end
-    
-    if isArchiveFormat(book_path) then
-        return "manga", true -- archive format for comics/manga: highly confident
-    end
-
-    local props = self.ui.document:getProps() or {}
-    local subjects = props.subject or props.Subject or ""
-    local title = (props.title or ""):lower()
-    local filename = (book_path:match("([^/\\]+)$") or ""):lower()
-
-    local manga_kw = { "manga", "graphic novel", "comic", "omnibus", "vol%.", "chapter" }
-    local poetry_kw = { "poetry", "poems", "verse", "anthology" }
-    local cookbook_kw = { "cookbook", "cook book", "recipe", "cooking" }
-    local textbook_kw = { "textbook", "text book", "academic", "manual" }
-    local travel_kw = { "travel guide", "lonely planet", "rough guide" }
-    local fiction_kw = { "fiction", "novel", "fantasy", "thriller", "mystery", "romance",
-                         "horror", "science fiction", "sci%-fi", "literary", "adventure",
-                         "short stor", "young adult", "ya fiction" }
-    local nonfiction_kw = { "nonfiction", "non%-fiction", "history", "biography", "memoir",
-                            "autobiography", "science", "self%-help", "psychology", "economics",
-                            "philosophy", "true crime", "politics", "essay" }
-
-    local function match_keywords(str, kw_list)
-        if not str or str == "" then return false end
-        str = str:lower()
-        for _, kw in ipairs(kw_list) do
-            if str:find(kw) then return true end
-        end
-        return false
-    end
-
-    -- 1. Niche checks
-    if match_keywords(subjects, manga_kw) then return "manga", true end
-    if match_keywords(title, manga_kw) or match_keywords(filename, manga_kw) then return "manga", false end
-
-    if match_keywords(subjects, poetry_kw) then return "poetry", true end
-    if match_keywords(title, poetry_kw) or match_keywords(filename, poetry_kw) then return "poetry", false end
-
-    if match_keywords(subjects, cookbook_kw) then return "cookbook", true end
-    if match_keywords(title, cookbook_kw) or match_keywords(filename, cookbook_kw) then return "cookbook", false end
-
-    if match_keywords(subjects, textbook_kw) then return "textbook", true end
-    if match_keywords(title, textbook_kw) or match_keywords(filename, textbook_kw) then return "textbook", false end
-
-    if match_keywords(subjects, travel_kw) then return "travel", true end
-    if match_keywords(title, travel_kw) or match_keywords(filename, travel_kw) then return "travel", false end
-
-    -- 2. Fiction / Non-Fiction positive checks
-    if match_keywords(subjects, fiction_kw) then return "prose_fiction", true end
-    if match_keywords(title, fiction_kw) or match_keywords(filename, fiction_kw) then return "prose_fiction", false end
-
-    if match_keywords(subjects, nonfiction_kw) then return "prose_nonfiction", true end
-    if match_keywords(title, nonfiction_kw) or match_keywords(filename, nonfiction_kw) then return "prose_nonfiction", false end
-
-    -- 3. File extension fallback
-    local ext = book_path:match("%.([^%.]+)$")
-    if ext then
-        ext = ext:lower()
-        if ext == "epub" or ext == "mobi" or ext == "azw" or ext == "azw3" or ext == "fb2" or ext == "txt" then
-            return "prose_fiction", false -- default to prose fiction (low confidence guess)
-        end
-    end
-
-    return "unknown", false
-end
-
-function XRayPlugin:getEffectiveBookType()
-    local cached = self.book_data or {}
-    if cached.book_type_label_override and cached.book_type_label_override ~= "auto" then
-        return cached.book_type_label_override
-    end
-    local book_path = self.ui and self.ui.document and self.ui.document.file
-    if isArchiveFormat(book_path) then
-        if cached.book_type_label == "manga" or cached.book_type_label == "graphic_novel" then
-            return cached.book_type_label
-        end
-        return "manga"
-    end
-    if cached.book_type_label and cached.book_type_label ~= "" then
-        return cached.book_type_label
-    end
-    local heur = self:detectBookTypeHeuristic()
-    if heur and heur ~= "unknown" then
-        return heur
-    end
-    return "unknown"
-end
-
-function XRayPlugin:triggerBookTypeDetection()
-    if self.destroyed or not self.ui or not self.ui.document then return true end
-    local doc_file = self.ui.document.file
-    if not doc_file then return true end
-
-    if not self.book_data then
-        self.book_data = {}
-    end
-    local cached = self.book_data
-    local is_archive = isArchiveFormat(doc_file)
-
-    local function newBookTypeResultFile()
-        local ok_ds, DataStorage = pcall(require, "datastorage")
-        local data_dir = (ok_ds and DataStorage and DataStorage.getDataDir and DataStorage:getDataDir())
-                      or (ok_ds and DataStorage and DataStorage.getSettingsDir and DataStorage:getSettingsDir())
-                      or "/tmp"
-        return string.format(
-            "%s/xray/book_type_detect_res_%d_%d.json",
-            data_dir,
-            os.time(),
-            math.random(1000, 9999)
-        )
-    end
-
-    -- Check if we already have a unit cache first to avoid scans
-    local has_unit_cache = false
-    if self.loadUnitCache then
-        has_unit_cache = self:loadUnitCache()
-    end
-
-    local function checkAndTriggerScan()
-        local settings = self.ai_helper and self.ai_helper.settings or {}
-        local disabled_types = settings.unit_disabled_book_types or { "manga", "graphic_novel", "children", "poetry" }
-        local book_type = self:getEffectiveBookType()
-        local is_disabled = false
-        for _, t in ipairs(disabled_types) do
-            if t == book_type then
-                is_disabled = true
-                break
-            end
-        end
-
-        if is_disabled then
-            if self.clearUnitUnderlines then self:clearUnitUnderlines() end
-        elseif not has_unit_cache then
-            if self.scanBookForUnits then self:scanBookForUnits() end
-        else
-            if self.applyUnitUnderlines then self:applyUnitUnderlines() end
-        end
-    end
-
-    if cached.book_type_label and cached.book_type_label ~= "" then
-        -- Backward-compatibility & self-healing for archive formats:
-        -- Never let archive formats be classified as prose fiction or non-comic types
-        local cache_dirty = false
-        if is_archive then
-            if cached.book_type_label ~= "manga" and cached.book_type_label ~= "graphic_novel" then
-                cached.book_type_label = "manga"
-                cache_dirty = true
-            end
-            if cached.book_type_confident ~= true then
-                cached.book_type_confident = true
-                cache_dirty = true
-            end
-            if cached.book_type_detected_by_ai then
-                cached.book_type_detected_by_ai = false
-                cache_dirty = true
-            end
-        elseif cached.book_type_confident == nil then
-            -- Check if legacy cache was a confident heuristic match
-            local heur, is_confident = self:detectBookTypeHeuristic()
-            if is_confident and heur == cached.book_type_label then
-                cached.book_type_confident = true
-                cache_dirty = true
-            end
-        end
-
-        if cache_dirty and self.cache_manager and doc_file then
-            self.cache_manager:asyncSaveCache(doc_file, cached)
-        end
-
-        checkAndTriggerScan()
-
-        local has_override = cached.book_type_label_override and cached.book_type_label_override ~= "auto"
-        local should_refine = not is_archive
-            and not has_override
-            and not cached.book_type_confident
-            and not cached.book_type_detected_by_ai
-            and not self._book_type_detecting
-            and self.ai_helper:hasApiKey()
-
-        if should_refine then
-            -- Avoid forking background AI processes concurrently while unit scanner is running or starting
-            if self._unit_scan_in_progress or not has_unit_cache then
-                UIManager:scheduleIn(15, function()
-                    if not self.destroyed and self.ui and self.ui.document and not self._unit_scan_in_progress then
-                        if self.triggerBookTypeDetection then
-                            self:triggerBookTypeDetection()
-                        end
-                    end
-                end)
-                return
-            end
-            self._book_type_detecting = true
-            local result_file = newBookTypeResultFile()
-            local props = (self.ui and self.ui.document and self.ui.document.getProps and self.ui.document:getProps()) or {}
-            local title = props.title or "Unknown"
-            local author = props.authors or "Unknown"
-            local series = props.series or props.Series or "None"
-            local description = props.subject or props.Subject or "None"
-            local pid = self.ai_helper:detectBookTypeAsync(title, author, series, description, result_file)
-            if pid then
-                local function pollResult()
-                    if self.destroyed or not self.ui or not self.ui.document then
-                        self._book_type_detecting = nil
-                        return
-                    end
-                    local res = self.ai_helper:checkAsyncResult(result_file, pid)
-                    if res == nil then
-                        UIManager:scheduleIn(1, pollResult)
-                    else
-                        self._book_type_detecting = nil
-                        if type(res) == "table" and res.book_type_label then
-                            if not isArchiveFormat(doc_file) then
-                                cached.book_type_label = res.book_type_label
-                                cached.book_type_detected_by_ai = true
-                                cached.book_type_confident = true
-                                if self.cache_manager and doc_file then
-                                    self.cache_manager:asyncSaveCache(doc_file, cached)
-                                end
-                                checkAndTriggerScan()
-                            end
-                        end
-                    end
-                end
-                UIManager:scheduleIn(1, pollResult)
-            else
-                self._book_type_detecting = nil
-            end
-        end
-        return true
-    end
-
-    -- Run Layer 1 & 2 heuristic
-    local heur, is_confident = self:detectBookTypeHeuristic()
-    if is_archive then
-        heur = "manga"
-        is_confident = true
-    end
-
-    if heur ~= "unknown" then
-        cached.book_type_label = heur
-        cached.book_type_confident = is_confident or is_archive
-        cached.book_type_detected_by_ai = false
-        if self.cache_manager and doc_file then
-            self.cache_manager:asyncSaveCache(doc_file, cached)
-        end
-        checkAndTriggerScan()
-
-        if cached.book_type_confident then
-            return true -- high confidence heuristic or archive format, no AI needed
-        end
-
-        -- Low confidence heuristic, we run Layer 3 AI background refinement since confidence is low
-        if not self.ai_helper:hasApiKey() or self._book_type_detecting then
-            return true
-        end
-        self._book_type_detecting = true
-        self:log("XRayPlugin: Starting Layer 3 AI book type refinement in background...")
-        local result_file = newBookTypeResultFile()
-        local props = (self.ui and self.ui.document and self.ui.document.getProps and self.ui.document:getProps()) or {}
-        local title = props.title or "Unknown"
-        local author = props.authors or "Unknown"
-        local series = props.series or props.Series or "None"
-        local description = props.subject or props.Subject or "None"
-        local pid = self.ai_helper:detectBookTypeAsync(title, author, series, description, result_file)
-        if pid then
-            local function pollResult()
-                if self.destroyed or not self.ui or not self.ui.document then
-                    self._book_type_detecting = nil
-                    return
-                end
-                local res = self.ai_helper:checkAsyncResult(result_file, pid)
-                if res == nil then
-                    UIManager:scheduleIn(1, pollResult)
-                else
-                    self._book_type_detecting = nil
-                    if type(res) == "table" and res.book_type_label then
-                        if not isArchiveFormat(doc_file) then
-                            self:log("XRayPlugin: Book type AI refinement complete! Result: " .. tostring(res.book_type_label))
-                            cached.book_type_label = res.book_type_label
-                            cached.book_type_detected_by_ai = true
-                            cached.book_type_confident = true
-                            if self.cache_manager and doc_file then
-                                self.cache_manager:asyncSaveCache(doc_file, cached)
-                            end
-                            checkAndTriggerScan()
-                        end
-                    end
-                end
-            end
-            UIManager:scheduleIn(1, pollResult)
-        else
-            self._book_type_detecting = nil
-        end
-        return true
-    end
-
-    -- Run Layer 3 LLM classification directly if API keys exist and heuristic was unknown
-    if not self.ai_helper:hasApiKey() or self._book_type_detecting or is_archive then
-        checkAndTriggerScan()
-        return true
-    end
-
-    self._book_type_detecting = true
-    self:log("XRayPlugin: Starting Layer 3 AI book type detection in background...")
-    local result_file = newBookTypeResultFile()
-    
-    local props = (self.ui and self.ui.document and self.ui.document.getProps and self.ui.document:getProps()) or {}
-    local title = props.title or "Unknown"
-    local author = props.authors or "Unknown"
-    local series = props.series or props.Series or "None"
-    local description = props.subject or props.Subject or "None"
-
-    local pid, err_c, err_m = self.ai_helper:detectBookTypeAsync(title, author, series, description, result_file)
-    if not pid then
-        self._book_type_detecting = nil
-        self:log("XRayPlugin: Book type AI detection trigger failed: " .. tostring(err_m))
-        checkAndTriggerScan()
-        return true
-    end
-
-    local function pollResult()
-        if self.destroyed or not self.ui or not self.ui.document then
-            self._book_type_detecting = nil
-            return
-        end
-        local res = self.ai_helper:checkAsyncResult(result_file, pid)
-        if res == nil then
-            UIManager:scheduleIn(1, pollResult)
-        else
-            self._book_type_detecting = nil
-            if type(res) == "table" and res.book_type_label then
-                if not isArchiveFormat(doc_file) then
-                    self:log("XRayPlugin: Book type AI detection complete! Result: " .. tostring(res.book_type_label))
-                    cached.book_type_label = res.book_type_label
-                    cached.book_type_detected_by_ai = true
-                    cached.book_type_confident = true
-                    if self.cache_manager and doc_file then
-                        self.cache_manager:asyncSaveCache(doc_file, cached)
-                    end
-                    checkAndTriggerScan()
-                end
-            else
-                self:log("XRayPlugin: Book type AI detection returned invalid or empty result: " .. tostring(res))
-                checkAndTriggerScan()
-            end
-        end
-    end
-    UIManager:scheduleIn(1, pollResult)
-    return true
-end
-
--- --- Book Type Filter Settings Card ---
-
--- --- Book Type Filter Dynamic Sub-Menus ---
-
-function XRayPlugin:handleBookTypeOverride(val)
-    if self.destroyed or not self.ui or not self.ui.document then return end
-    local doc_file = self.ui.document.file
-    if not doc_file then return end
-
-    if not self.book_data then
-        self.book_data = {}
-    end
-    self.book_data.book_type_label_override = val
-    if self.cache_manager then
-        self.cache_manager:asyncSaveCache(doc_file, self.book_data)
-    end
-
-    local cache_loaded = false
-    if self.loadUnitCache then
-        cache_loaded = self:loadUnitCache()
-    end
-
-    local settings = self.ai_helper and self.ai_helper.settings or {}
-    local disabled_types = settings.unit_disabled_book_types or { "manga", "graphic_novel", "children", "poetry" }
-    local is_disabled = false
-    local book_type = self:getEffectiveBookType()
-    for _, t in ipairs(disabled_types) do
-        if t == book_type then
-            is_disabled = true
-            break
-        end
-    end
-
-    if is_disabled then
-        if self.clearUnitUnderlines then self:clearUnitUnderlines() end
-    elseif not cache_loaded then
-        self:closeAllMenus()
-        if self.scanBookForUnits then self:scanBookForUnits() end
-    else
-        if self.applyUnitUnderlines then self:applyUnitUnderlines() end
-    end
-end
-
-function XRayPlugin:showBookTypeOverrideCard(refresh_parent)
-    local XRaySettingsCard = require(plugin_path .. "xray_settings_card")
-    local book_types = {
-        { key = "prose_fiction", text = self.loc:t("unit_book_type_prose_fiction") or "Fiction (Novels, Stories)" },
-        { key = "prose_nonfiction", text = self.loc:t("unit_book_type_prose_nonfiction") or "Non-Fiction (History, Science, etc.)" },
-        { key = "manga", text = self.loc:t("unit_book_type_manga") or "Manga" },
-        { key = "graphic_novel", text = self.loc:t("unit_book_type_graphic_novel") or "Graphic Novels & Comics" },
-        { key = "children", text = self.loc:t("unit_book_type_children") or "Children's Books" },
-        { key = "poetry", text = self.loc:t("unit_book_type_poetry") or "Poetry & Verse" },
-        { key = "cookbook", text = self.loc:t("unit_book_type_cookbook") or "Cookbooks & Recipes" },
-        { key = "textbook", text = self.loc:t("unit_book_type_textbook") or "Textbooks & Academic" },
-        { key = "travel", text = self.loc:t("unit_book_type_travel") or "Travel Guides" },
-        { key = "unknown", text = self.loc:t("unit_book_type_unknown") or "Unknown/Other" },
-    }
-
-    local override_opts = {
-        { text = self.loc:t("unit_book_type_auto") or "Auto-detect", value = "auto" }
-    }
-    for _, bt in ipairs(book_types) do
-        table.insert(override_opts, { text = bt.text, value = bt.key })
-    end
-
-    XRaySettingsCard.show(self, {
-        title = self.loc:t("unit_book_type_override") or "Override for this book",
-        options = override_opts,
-        get_current_func = function()
-            local cached = self.book_data or {}
-            return cached.book_type_label_override or "auto"
-        end,
-        save_func = function(val)
-            self:handleBookTypeOverride(val)
-            if refresh_parent then refresh_parent() end
-        end,
-    })
-end
-
-function XRayPlugin:getBookTypeFilterMenu()
-    local book_types = {
-        { key = "prose_fiction", text = self.loc:t("unit_book_type_prose_fiction") or "Fiction (Novels, Stories)" },
-        { key = "prose_nonfiction", text = self.loc:t("unit_book_type_prose_nonfiction") or "Non-Fiction (History, Science, etc.)" },
-        { key = "manga", text = self.loc:t("unit_book_type_manga") or "Manga" },
-        { key = "graphic_novel", text = self.loc:t("unit_book_type_graphic_novel") or "Graphic Novels & Comics" },
-        { key = "children", text = self.loc:t("unit_book_type_children") or "Children's Books" },
-        { key = "poetry", text = self.loc:t("unit_book_type_poetry") or "Poetry & Verse" },
-        { key = "cookbook", text = self.loc:t("unit_book_type_cookbook") or "Cookbooks & Recipes" },
-        { key = "textbook", text = self.loc:t("unit_book_type_textbook") or "Textbooks & Academic" },
-        { key = "travel", text = self.loc:t("unit_book_type_travel") or "Travel Guides" },
-        { key = "unknown", text = self.loc:t("unit_book_type_unknown") or "Unknown/Other" },
-    }
-
-    local function getDetectedStr()
-        local cached = self.book_data or {}
-        local raw = cached.book_type_label
-        local via = "Heuristic"
-        if cached.book_type_detected_by_ai then
-            via = "AI"
-        elseif not raw or raw == "" then
-            raw = self:detectBookTypeHeuristic()
-        end
-        local label = "Unknown/Other"
-        for _, bt in ipairs(book_types) do
-            if bt.key == raw then label = bt.text; break end
-        end
-        -- Strip parenthetical text to prevent truncation in native menus
-        label = label:gsub("%s*%b()", "")
-        return string.format("%s (%s)", label, via)
-    end
-
-    local menu = {
-        {
-            text = (self.loc:t("unit_book_type_detected") or "Detected Book Type") .. ": " .. getDetectedStr(),
-            enabled = false,
-        },
-        {
-            text = self.loc:t("unit_book_type_override") or "Override for this book",
-            keep_menu_open = true,
-            callback = function()
-                self:showBookTypeOverrideCard()
-            end
-        },
-        {
-            text = self.loc:t("unit_book_type_manage") or "Manage Enabled Types",
-            keep_menu_open = true,
-            sub_item_table_func = function()
-                local opts = {}
-                for _, bt in ipairs(book_types) do
-                    table.insert(opts, {
-                        text = bt.text,
-                        checked_func = function()
-                            local disabled = self.ai_helper.settings.unit_disabled_book_types or { "manga", "graphic_novel", "children", "poetry" }
-                            local disabled_map = {}
-                            for _, k in ipairs(disabled) do disabled_map[k] = true end
-                            return not disabled_map[bt.key]
-                        end,
-                        callback = function()
-                            local disabled = self.ai_helper.settings.unit_disabled_book_types or { "manga", "graphic_novel", "children", "poetry" }
-                            local new_disabled = {}
-                            local found = false
-                            for _, k in ipairs(disabled) do
-                                if k == bt.key then
-                                    found = true
-                                else
-                                    table.insert(new_disabled, k)
-                                end
-                            end
-                            if not found then
-                                table.insert(new_disabled, bt.key)
-                            end
-                            self.ai_helper:saveSettings({ unit_disabled_book_types = new_disabled })
-
-                            local cache_loaded = false
-                            if self.loadUnitCache then
-                                cache_loaded = self:loadUnitCache()
-                            end
-
-                            local is_disabled = false
-                            local book_type = self:getEffectiveBookType()
-                            for _, t in ipairs(new_disabled) do
-                                if t == book_type then
-                                    is_disabled = true
-                                    break
-                                end
-                            end
-
-                            if is_disabled then
-                                if self.clearUnitUnderlines then self:clearUnitUnderlines() end
-                            elseif not cache_loaded then
-                                self:closeAllMenus()
-                                if self.scanBookForUnits then self:scanBookForUnits() end
-                            else
-                                if self.applyUnitUnderlines then self:applyUnitUnderlines() end
-                            end
-                        end
-                    })
-                end
-                return opts
-            end
-        }
-    }
-    return menu
-end
-
--- Extracted functions are now loaded via mixins (xray_data, xray_ui, xray_fetch, xray_mentions)
+-- Extracted functions are now loaded via mixins (xray_data, xray_ui, xray_fetch, xray_mentions, xray_anthology, xray_booktype, xray_style_cards, xray_menu_builder)
 
 return XRayPlugin
